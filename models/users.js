@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 // Runs once in a locked transaction, including the ownership and session backfill.
-export async function migrateUsers(run, dialect) {
-  const tables = await run(dialect === 'postgres'
-    ? "SELECT table_name AS name FROM information_schema.tables WHERE table_schema=current_schema()"
-    : "SELECT name FROM sqlite_master WHERE type='table'");
+export async function migrateUsers(run) {
+  const tables = await run("SELECT table_name AS name FROM information_schema.tables WHERE table_schema=current_schema()");
   const exists = name => tables.some(row => row.name === name);
   if (exists('users')) return;
   await run(`CREATE TABLE users (

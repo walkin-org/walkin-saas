@@ -4,7 +4,7 @@ A Node.js 24 and Express backend with React dashboards for superadmins and data 
 
 ## Run locally
 
-From the project directory, run `npm ci`, then `npm run dev`. Open http://127.0.0.1:3000. The development server restarts when backend code changes. Use `npm start` for a regular run. The application binds to loopback. Local accounts, storefronts, photos and Android sessions persist in `data/walkin.sqlite`.
+From the project directory, run `npm ci`, set `DATABASE_URL` to a PostgreSQL database in `.env`, then run `npm run dev`. Open http://127.0.0.1:3000. Use `npm start` for a regular run. The application binds to loopback and stores its catalog records in the configured PostgreSQL database.
 
 ## Dashboard access
 
@@ -25,9 +25,9 @@ Each installation uses one database. The `users` table holds the three identitie
 | `market_roads` | Market, area type, road name, direction landmarks and length. |
 | `storefronts` | Store metadata, JPEG/PNG bytes, archive state, optional road placement and `owner_user_id` referencing `users.id`. The `owner` field retains the original staff email for display. Demo records can be unassigned. |
 
-On startup, the identity migration copies legacy accounts, links existing session tokens and storefront owners to their user IDs, and commits the changes together. Existing password hashes and invitation state are preserved. Legacy creation times remain null because the earlier schema did not record them. Unmatched historical owner emails remain visible to superadmins. Creating a storefront and its image is one SQL insert. Lists select metadata only. Switching from local SQLite to PostgreSQL requires transferring the data separately.
+On startup, the identity migration copies legacy accounts, links existing session tokens and storefront owners to their user IDs, and commits the changes together. Existing password hashes and invitation state are preserved. Legacy creation times remain null because the earlier schema did not record them. Unmatched historical owner emails remain visible to superadmins. Creating a storefront and its image is one SQL insert. Lists select metadata only.
 
-- **Amazon RDS PostgreSQL** — set `DATABASE_URL` to an existing reachable database. Its user needs permission to create and use the storefronts table. For verified TLS, use the RDS CA bundle and the database hostname. Set `NODE_EXTRA_CA_CERTS` in your shell before starting Node if you need to add the CA bundle to Node's trust store.
+- **Amazon Aurora PostgreSQL** uses the cluster writer endpoint for catalog writes. Set `DATABASE_URL` with `sslmode=verify-full` and configure the AWS RDS CA bundle before starting Node. The current catalog starts in PostgreSQL's configured default schema and needs permission to create its legacy tables. The new application schema uses `walkin`.
 - **Existing photos** — on startup the backend copies images from the previous `DATA_DIR/photos` directory or configured private S3/R2 bucket into the same database, including archived rows. Keep the original source and read credentials available until migration completes. If a source image is missing, restore it and restart. Completed copies are skipped and original objects are retained.
 
 ## Android API
@@ -86,4 +86,10 @@ Start a session with `POST /api/login`. Send the returned `walkin_sid` cookie on
 
 Send JSON with required `name` and `market` fields, optional `landmark`, and optional `photo` containing base64 image bytes (5 MiB maximum before encoding).
 
-Run `npm run build` to compile the React client and `npm test` for the API integration test with isolated SQLite and a local SMTP receiver. Both `npm start` and `npm run dev` compile the client automatically. Development mode watches backend and JSX files. Refresh the browser after a JSX edit.
+Run `npm run build` to compile the React client. Set `WALKIN_TEST_DATABASE_URL` to a disposable local PostgreSQL server with database-creation permission before running `npm test` for PostgreSQL and catalog integration coverage. Both `npm start` and `npm run dev` compile the client automatically. Development mode watches backend and JSX files. Refresh the browser after a JSX edit.
+
+## Unified platform design
+
+The [application reference](docs/README.md) documents React Native, AWS-hosted APIs, and Aurora PostgreSQL.
+
+Run `npm run db:migrate` against the configured PostgreSQL writer to create or upgrade the `walkin` schema. See the [unified database design and deployment steps](docs/15_Unified_Database_Design.md#migration) and the [feature layers](docs/16_Feature_Database_Layers.md). The current catalog routes use their legacy PostgreSQL tables until they are wired to the `walkin` schema.

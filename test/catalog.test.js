@@ -3,30 +3,32 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import {createHash,randomBytes,scryptSync} from 'node:crypto';
+import { hasTestServer, openTestServer } from '../test-support/postgres.mjs';
 
-test('local storefronts and photos survive a server restart', async () => {
+test('PostgreSQL storefronts and photos survive a server restart', {
+  skip: !hasTestServer && 'Set WALKIN_TEST_DATABASE_URL to a local PostgreSQL server',
+}, async t => {
+  const { client: legacy, connectionString } = await openTestServer(t);
   const directory = await mkdtemp(path.join(tmpdir(), 'walkin-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   const photo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=';
-  const legacy = new DatabaseSync(path.join(directory,'walkin.sqlite'));
-  legacy.exec("CREATE TABLE storefronts (id TEXT PRIMARY KEY,name TEXT,market TEXT,landmark TEXT,created TEXT,mime TEXT,archived INTEGER DEFAULT 0)");
-  legacy.exec("INSERT INTO storefronts VALUES ('legacy','Old shop','Market','','2025-01-01','image/png',1)");
+  await legacy.query("CREATE TABLE storefronts (id TEXT PRIMARY KEY,name TEXT,market TEXT,landmark TEXT,created TEXT,mime TEXT,archived INTEGER DEFAULT 0)");
+  await legacy.query("INSERT INTO storefronts VALUES ('legacy','Old shop','Market','','2025-01-01','image/png',1)");
   const admin = { email:'admin@example.com', password:'integration-admin-password' };
   const oldToken = randomBytes(24).toString('base64url');
-  legacy.exec(`CREATE TABLE accounts (email TEXT PRIMARY KEY, role TEXT, hash TEXT, temporary INTEGER, expires TEXT, delivery TEXT, disabled INTEGER);
+  await legacy.query(`CREATE TABLE accounts (email TEXT PRIMARY KEY, role TEXT, hash TEXT, temporary INTEGER, expires TEXT, delivery TEXT, disabled INTEGER);
     CREATE TABLE mobile_sessions (token_hash TEXT PRIMARY KEY,email TEXT REFERENCES accounts(email),expires TEXT);
     ALTER TABLE storefronts ADD COLUMN owner TEXT;`);
-  const insertLegacy = legacy.prepare("INSERT INTO accounts VALUES (?,?,?,0,'','',0)");
+  const insertLegacy = "INSERT INTO accounts VALUES ($1,$2,$3,0,'','',0)";
   const salt = randomBytes(24).toString('hex');
-  insertLegacy.run(admin.email,'admin',salt+':'+scryptSync(admin.password,salt,64).toString('hex'));
-  insertLegacy.run('legacy@example.test','consumer',salt+':'+scryptSync('legacy-test-password',salt,64).toString('hex'));
-  legacy.prepare('UPDATE storefronts SET owner=? WHERE id=?').run(admin.email,'legacy');
-  legacy.prepare('INSERT INTO mobile_sessions VALUES (?,?,?)').run(createHash('sha256').update(oldToken).digest('hex'),'legacy@example.test',new Date(Date.now()+3600000).toISOString());
-  legacy.close();
+  await legacy.query(insertLegacy, [admin.email,'admin',salt+':'+scryptSync(admin.password,salt,64).toString('hex')]);
+  await legacy.query(insertLegacy, ['legacy@example.test','consumer',salt+':'+scryptSync('legacy-test-password',salt,64).toString('hex')]);
+  await legacy.query('UPDATE storefronts SET owner=$1 WHERE id=$2', [admin.email,'legacy']);
+  await legacy.query('INSERT INTO mobile_sessions VALUES ($1,$2,$3)', [createHash('sha256').update(oldToken).digest('hex'),'legacy@example.test',new Date(Date.now()+3600000).toISOString()]);
   await mkdir(path.join(directory,'photos'));
   await writeFile(path.join(directory,'photos','legacy'),Buffer.from(photo,'base64'));
   let child;
@@ -63,7 +65,7 @@ test('local storefronts and photos survive a server restart', async () => {
   await once(smtp,'listening');
   async function start() {
     child = spawn(process.execPath, ['server.js'], {
-      env: { ...process.env, PORT: '0', DATA_DIR: directory, DATABASE_URL: '', S3_BUCKET: '', S3_ENDPOINT: '',
+      env: { ...process.env, PORT: '0', DATA_DIR: directory, DATABASE_URL: connectionString, S3_BUCKET: '', S3_ENDPOINT: '',
         ADMIN_EMAIL:admin.email, ADMIN_PASSWORD:admin.password, SMTP_HOST:'127.0.0.1', SMTP_PORT:String(smtp.address().port),
         SMTP_USER:'', MAIL_FROM:'studio@example.com', APP_URL:'http://localhost:3000' },
       stdio: ['ignore', 'pipe', 'inherit']
@@ -83,17 +85,15 @@ test('local storefronts and photos survive a server restart', async () => {
   }
   try {
     let url = await start();
-    const database = new DatabaseSync(path.join(directory,'walkin.sqlite'),{readOnly:true});
-    assert.equal(Buffer.from(database.prepare("SELECT photo_bytes FROM storefronts WHERE id='legacy'").get().photo_bytes).toString('base64'),photo);
-    const migratedAdmin = database.prepare('SELECT id,created_at FROM users WHERE email=?').get(admin.email);
+    const { rows: [store] } = await legacy.query("SELECT photo_bytes,owner_user_id FROM storefronts WHERE id='legacy'");
+    assert.equal(Buffer.from(store.photo_bytes).toString('base64'),photo);
+    const { rows: [migratedAdmin] } = await legacy.query('SELECT id,created_at FROM users WHERE email=$1', [admin.email]);
     assert.ok(migratedAdmin.id);
     assert.equal(migratedAdmin.created_at,null);
-    assert.equal(database.prepare("SELECT owner_user_id FROM storefronts WHERE id='legacy'").get().owner_user_id,migratedAdmin.id);
-    assert.deepEqual(database.prepare('PRAGMA foreign_key_check').all(),[]);
+    assert.equal(store.owner_user_id,migratedAdmin.id);
     const migratedProfile = await fetch(url+'/api/mobile/me',{headers:{Authorization:'Bearer '+oldToken}});
     assert.equal(migratedProfile.status,200);
     assert.equal((await migratedProfile.json()).email,'legacy@example.test');
-    database.close();
     assert.match(await (await fetch(url)).text(), /dist\/app\.js/);
     const routeHeadings = {
       '/':'Sign in', '/admin':'Backend overview', '/admin/logs':'Request log', '/admin/collectors':'Collectors',
@@ -228,6 +228,5 @@ test('local storefronts and photos survive a server restart', async () => {
   } finally {
     await stop();
     smtp.close();
-    await rm(directory, { recursive: true, force: true });
   }
 });

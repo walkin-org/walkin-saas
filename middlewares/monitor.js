@@ -33,8 +33,8 @@ export function monitor(app) {
     await db.run('SELECT 1', []);
     const dbMs = Math.round(performance.now()-start);
     const samples = recent.map(entry => entry.ms).sort((a,b) => a-b);
-    return { database: process.env.DATABASE_URL ? 'PostgreSQL' : 'SQLite', dbMs,
-      media: process.env.DATABASE_URL ? 'PostgreSQL' : 'SQLite',
+    return { database: 'PostgreSQL', dbMs,
+      media: 'PostgreSQL',
       mailConfigured: Boolean(process.env.SMTP_HOST && process.env.MAIL_FROM && process.env.APP_URL),
       uptime: Math.floor(process.uptime()), node: process.version, cpuPercent,
       memoryMiB: Math.round(process.memoryUsage().rss / 1048576), total, failures,

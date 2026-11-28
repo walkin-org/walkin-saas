@@ -25,7 +25,7 @@ export async function openCatalog() {
   await addColumn('storefronts','archived','INTEGER NOT NULL DEFAULT 0');
   await run('CREATE INDEX IF NOT EXISTS storefront_map ON storefronts(road_id,archived,road_side,offset_m,id)',[]);
   await migrate(migrateUsers);
-  await addColumn('storefronts','photo_bytes',process.env.DATABASE_URL ? 'BYTEA' : 'BLOB');
+  await addColumn('storefronts','photo_bytes','BYTEA');
   await run('CREATE INDEX IF NOT EXISTS mobile_sessions_expiry ON mobile_sessions(expires)', []);
   await run('CREATE INDEX IF NOT EXISTS storefront_feed ON storefronts(archived,created,id)', []);
   // Copy older media one object at a time. Committed rows are skipped on retry.
