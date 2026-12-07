@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { storefrontFields } from '../models/catalog.js';
 
-function readPhoto(photo) {
+// The upload is fully decoded and re-encoded: only a real JPEG or PNG is stored, and the
+// stored copy carries no EXIF data (GPS position, device details) or trailing payload.
+async function readPhoto(photo) {
   if (photo === '' || photo === undefined) return {bytes:null,mime:null};
   if (typeof photo !== 'string') return {error:'Invalid photo.',status:400};
   const bytes = Buffer.from(photo,'base64');
@@ -10,7 +13,17 @@ function readPhoto(photo) {
   if (bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))) mime='image/png';
   if (bytes.subarray(0,3).equals(Buffer.from('ffd8ff','hex'))) mime='image/jpeg';
   if (!mime || bytes.toString('base64') !== photo) return {error:'Choose a JPEG or PNG photo.',status:400};
-  return {bytes,mime};
+  try {
+    const image = sharp(bytes, { limitInputPixels: 40000000, failOn: 'truncated' });
+    const { format } = await image.metadata();
+    if (format !== mime.slice(6)) return {error:'Choose a JPEG or PNG photo.',status:400};
+    const upright = image.rotate();
+    const clean = await (format === 'png' ? upright.png() : upright.jpeg({ quality: 90 })).toBuffer();
+    if (clean.length > 5*1024*1024) return {error:'Choose a photo under 5 MiB.',status:413};
+    return {bytes:clean,mime};
+  } catch {
+    return {error:'Choose a valid JPEG or PNG photo.',status:400};
+  }
 }
 
 export function storefrontController(catalog) {
@@ -28,7 +41,7 @@ export function storefrontController(catalog) {
     },
     async update(req,res) {
       const {name,market,landmark} = req.details;
-      const photo = readPhoto(req.body.photo);
+      const photo = await readPhoto(req.body.photo);
       if (photo.error) return res.status(photo.status).json({error:photo.error});
       let sql = 'UPDATE storefronts SET name=$1,market=$2,landmark=$3,mime=COALESCE($4,mime),photo_bytes=COALESCE($5,photo_bytes)';
       const args = [name,market,landmark,photo.mime,photo.bytes];
@@ -46,7 +59,12 @@ export function storefrontController(catalog) {
       res.sendStatus(204);
     },
     async create(req,res) {
-      const photo = readPhoto(req.body.photo);
+      if (req.user.role === 'collector') {
+        // Photos live in the database, so each collector has a daily capture ceiling.
+        const [{recent}] = await catalog.run('SELECT count(*)::integer AS recent FROM storefronts WHERE owner_user_id=$1 AND created>$2',[req.user.id,new Date(Date.now()-86400000).toISOString()]);
+        if (recent >= 500) return res.status(429).json({error:'Daily capture limit reached. Try again tomorrow.'});
+      }
+      const photo = await readPhoto(req.body.photo);
       if (photo.error) return res.status(photo.status).json({error:photo.error});
       const id = randomUUID();
       const row = { id, ...req.details, created: new Date().toISOString(), mime:photo.mime || '', owner:req.user.email, owner_user_id:req.user.id };

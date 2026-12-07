@@ -6,7 +6,7 @@ export async function api(path, method = 'GET', body) {
   if (!response.ok) {
     if (response.status === 401 && path !== 'login') window.dispatchEvent(new Event('session-ended'));
     const details = await response.json().catch(() => ({}));
-    const error = new Error(details.error || 'Request failed (' + response.status + ').');
+    const error = new Error((typeof details.error === 'string' ? details.error : details.error?.message) || 'Request failed (' + response.status + ').');
     error.status = response.status;
     throw error;
   }

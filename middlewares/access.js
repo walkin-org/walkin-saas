@@ -1,8 +1,10 @@
-export function requireSession({ sessions, cookie, account }) {
+// Staff sessions are rows in staff_sessions, so they survive restarts, are shared by every
+// app instance, and are gone for good once deleted (disable, logout, password change).
+export function requireSession({ find, cookie }) {
   return async (req,res,next) => {
-    const session = sessions.get(cookie(req));
-    const user = session && session.until > Date.now() && await account(session.email);
-    if (!user || user.disabled || user.hash !== session.hash || (user.temporary && user.expires <= new Date().toISOString())) return res.status(401).json({error:'Sign in to continue.'});
+    const key = cookie(req);
+    const user = key && await find(key);
+    if (!user || user.disabled || user.role === 'consumer' || (user.temporary && user.expires <= new Date().toISOString())) return res.status(401).json({error:'Sign in to continue.'});
     req.user = user;
     next();
   };

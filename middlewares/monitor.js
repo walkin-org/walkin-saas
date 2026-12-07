@@ -17,7 +17,7 @@ export function monitor(app) {
   }, 5000).unref();
   app.use('/api', (req,res,next) => {
     const start = performance.now();
-    const path = req.path;
+    const path = req.path.replace(/^(\/v1\/shared\/collections\/)[^/]+/, '$1[redacted]');
     res.once('finish', () => {
       const ms = Math.round(performance.now() - start);
       total++;

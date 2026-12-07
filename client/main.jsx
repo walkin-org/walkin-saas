@@ -6,9 +6,65 @@ import { Catalog } from './Catalog.jsx';
 import { pages } from './pages.js';
 import { Brand, Shell } from './Shell.jsx';
 
+// The reset code arrives in the URL fragment, which browsers never send to the server.
+const resetCode = () => /^#reset=([\w-]{32})$/.exec(location.hash)?.[1] || '';
+function Recovery({ code, done }) {
+  const [message,setMessage] = useState('');
+  const [busy,setBusy] = useState(false);
+  const [finished,setFinished] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage('');
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      if (code) {
+        await api('password-reset/confirm','POST',{token:code,password:values.password});
+        history.replaceState(null,'','/');
+        setMessage('Password updated. Sign in with your new password.');
+      } else {
+        const result = await api('password-reset','POST',{email:values.email});
+        setMessage(result.status);
+      }
+      setFinished(true);
+    } catch (e) { setMessage(e.message); }
+    finally { setBusy(false); }
+  }
+  return <main className="login"><section><h1>{code ? 'Choose a new password' : 'Reset your password'}</h1>
+    {!finished && <form onSubmit={submit}>{code
+      ? <label>New password · 12 characters minimum<input name="password" type="password" autoComplete="new-password" minLength="12" maxLength="256" required autoFocus /></label>
+      : <label>Email address<input name="email" type="email" autoComplete="username" required autoFocus /></label>}
+      <button disabled={busy}>{busy ? 'Working…' : code ? 'Save password' : 'Email reset link'}</button></form>}
+    <output role="status">{message}</output>
+    <p><button type="button" className="quiet" onClick={done}>Back to sign in</button></p></section></main>;
+}
+function PasswordChange({ close }) {
+  const [message,setMessage] = useState('');
+  const [busy,setBusy] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage('');
+    const form = event.currentTarget;
+    try {
+      await api('password','POST',Object.fromEntries(new FormData(form)));
+      form.reset();
+      setMessage('Password changed. Other sessions for this account were signed out.');
+    } catch (e) { setMessage(e.message); }
+    finally { setBusy(false); }
+  }
+  return <section className="single"><h2>Change password</h2><form onSubmit={submit}>
+    <label>Current password<input name="currentPassword" type="password" autoComplete="current-password" maxLength="256" required autoFocus /></label>
+    <label>New password · 12 characters minimum<input name="password" type="password" autoComplete="new-password" minLength="12" maxLength="256" required /></label>
+    <div className="actions"><button disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button><button type="button" className="quiet" onClick={close}>Close</button></div>
+    <output role="status">{message}</output></form></section>;
+}
 function Login({ temporary, onLogin }) {
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
+  const [code,setCode] = useState(resetCode);
+  const [recovering,setRecovering] = useState(false);
+  if (!temporary && (code || recovering)) return <Recovery code={code} done={() => {history.replaceState(null,'','/');setCode('');setRecovering(false);}}/>;
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
@@ -25,11 +81,13 @@ function Login({ temporary, onLogin }) {
   return <main className="login"><section><h1>{temporary ? 'Set your password' : 'Sign in'}</h1>
     <form onSubmit={submit}>{!temporary && <label>Email address<input name="email" type="email" autoComplete="username" required autoFocus /></label>}
     <label>{temporary ? 'New password · 12 characters minimum' : 'Password'}<input name="password" type="password" autoComplete={temporary ? 'new-password' : 'current-password'} minLength={temporary ? 12 : 1} maxLength="256" required /></label>
-    <button disabled={busy}>{busy ? (temporary ? 'Saving…' : 'Signing in…') : (temporary ? 'Save password' : 'Sign in')}</button><output role="status">{error}</output></form></section></main>;
+    <button disabled={busy}>{busy ? (temporary ? 'Saving…' : 'Signing in…') : (temporary ? 'Save password' : 'Sign in')}</button><output role="status">{error}</output></form>
+    {!temporary && <p><button type="button" className="quiet" onClick={() => setRecovering(true)}>Forgot password?</button></p>}</section></main>;
 }
 function App({initialUser,destination}) {
   const [user,setUser] = useState(initialUser);
   const [issue,setIssue] = useState('');
+  const [changing,setChanging] = useState(false);
   useEffect(() => {
     const expired = () => setUser(null);
     window.addEventListener('session-ended',expired);
@@ -39,15 +97,15 @@ function App({initialUser,destination}) {
   const page = links && (links.find(item => item.path === destination) || links[0]);
   useEffect(() => {
     const path = user && !user.temporary ? page.path : '/';
-    if (location.pathname !== path) history.replaceState(null,'',path);
-    document.title = (path === '/' ? 'Sign in' : page.label) + ' · Walkin Studio';
+    if (location.pathname !== path) history.replaceState(null,'',path+(path === '/' ? location.hash : ''));
+    document.title = (path === '/' ? 'Sign in' : page.title || page.label) + ' · Walkin Studio';
   },[user,page]);
   async function logout() {
     try { await api('logout','POST',{}); setUser(null); setIssue(''); }
     catch (e) {setIssue(e.message);}
   }
-  if (user && !user.temporary) return <Shell user={user} links={links} page={page} logout={logout}>
-    {issue && <p role="alert">{issue}</p>}{user.role === 'admin' ? <Admin tab={page.label}/> : <Catalog mode={page.path === '/collector/new' ? 'create' : 'list'}/>}</Shell>;
+  if (user && !user.temporary) return <Shell user={user} links={links} page={page} logout={logout} changePassword={() => setChanging(true)}>
+    {issue && <p role="alert">{issue}</p>}{changing && <PasswordChange close={() => setChanging(false)}/>}{user.role === 'admin' ? <Admin tab={page.label}/> : <Catalog mode={page.path === '/collector/new' ? 'create' : 'list'}/>}</Shell>;
   return <><header className="loginbar"><Brand/>{user && <button onClick={logout}>Sign out</button>}</header>
     <Login key={user?.email || 'login'} temporary={user?.temporary} onLogin={u => {setIssue('');setUser(u);}}/></>;
 }

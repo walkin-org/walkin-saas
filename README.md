@@ -6,11 +6,59 @@ A Node.js 24 and Express backend with React dashboards for superadmins and data 
 
 From the project directory, run `npm ci`, set `DATABASE_URL` to a PostgreSQL database in `.env`, then run `npm run dev`. Open http://127.0.0.1:3000. Use `npm start` for a regular run. The application binds to loopback and stores its catalog records in the configured PostgreSQL database.
 
+## Swagger API testing
+
+Sign in as the administrator at http://127.0.0.1:3000, then open **http://127.0.0.1:3000/api/docs/**. The reference and `/api/openapi.json` require an administrator session by default; set `API_DOCS=public` for local development without signing in first, or `API_DOCS=off` to remove them. Swagger UI and its assets are served locally. The live OpenAPI document is at `/api/openapi.json` and contains the implemented endpoints, including the existing staff and mobile APIs. It is generated from the versioned route registrations; the separate `doc/unified/05-openapi.json` remains a future multi-tenant design.
+
+1. Set `DATABASE_URL`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in `.env`, then run `npm start`. Startup applies the tracked `walkin` migrations and the existing storefront migrations. Use `npm run db:migrate` separately when provisioning the unified schema.
+2. Your dashboard sign-in already set the staff session cookie in this browser, so admin endpoints work in Swagger straight away. A consumer bearer token does not grant admin access.
+3. Create a category and market with `/api/v1/admin/categories` and `/api/v1/admin/markets`. Set the market's `status` to `published`. Create a road referencing its `marketId`, a published shop referencing `roadId`, and a product referencing `shopId`.
+4. Execute `POST /api/mobile/register`, confirm the emailed link when email delivery is configured, then `POST /api/mobile/login`. Copy `accessToken` into Swagger's **Authorize → consumerBearer** field (the token alone).
+5. Test `/api/v1/markets`, `/api/v1/shops`, `/api/v1/products`, and the user endpoints below. Use the IDs returned by creation and list responses. Swagger supplies an empty JSON object for commands such as follow and share.
+
+For Android, use the same consumer token on `/api/v1` requests. Emulator base URL: `http://10.0.2.2:3000`; physical devices need a reachable server address. Set `HOST=0.0.0.0` only when intentionally exposing the development server to a network you trust: without HTTPS, passwords and session tokens cross that network unencrypted. Production clients should use the deployed HTTPS origin. Swagger browser testing is same-origin and does not require CORS.
+
+## Versioned Android and administration APIs
+
+This implementation supports one installation with a global administrator and consumers. It does not implement the future organization/project multi-tenant SaaS contract.
+
+| API group | Implemented routes under `/api/v1` |
+| --- | --- |
+| Admin catalog | CRUD `/admin/markets`, `/admin/categories`, `/admin/roads`, `/admin/shops`, `/admin/products`; `PUT /admin/shops/:id/categories`. Market/shop deletion archives; product deletion deactivates. Referenced categories and roads cannot be deleted. |
+| Admin metadata | List, create and detail for `/admin/shop-images`, `/admin/rush-observations`, `/admin/market-scenes`. Observations and scene revisions are append-only through the API. |
+| Admin access/review | `/admin/overview`, `/admin/users`, `PATCH /admin/users/:id/access` with `disabled`, `/admin/data-collections`, `POST /admin/data-collections/:id/review`. Disabling a consumer revokes their sessions. A pending submission receives one final approval/rejection; rejection requires issues. Validation records a decision and does not copy submitted JSON into the canonical shop. |
+| Collector evidence | Staff collectors can list/post `/collector/submissions` for immutable `shop_data` evidence. Existing storefront/photo capture remains under `/api/storefronts`. |
+| Discovery | `/markets`, `/markets/nearby`, `/markets/low-rush`, `/categories`, `/shops`, `/shops/popular`, `/products`, `/search?q=...` |
+| Market experience | `/markets/:id`, `/markets/:id/shops`, `/markets/:id/map`, `/markets/:id/streetview` |
+| Shop experience | `/shops/:id`, `/shops/:id/products`, `/shops/:id/images`, `/shops/:id/building3d`, `/products/:id` |
+| Basket | `GET/DELETE /basket`, `PUT /basket/items` with `productId` and `quantity`, `DELETE /basket/items/:id` (product ID) |
+| Following/favorites | `GET /follows`, `POST/DELETE /shops/:id/follow`, `GET /favorites`, `POST/DELETE /products/:id/favorite` |
+| Collections | List/create `/collections`; get/rename/delete `/collections/:id`; get/add `/collections/:id/places`; delete `/collections/:id/places/:itemId` |
+| Sharing/saved | `POST/DELETE /collections/:id/share`; public `GET /shared/collections/:token`; `GET/POST /saved`; `DELETE /saved/:itemId` |
+| Profile | `GET/PATCH /me`; list/create `/me/addresses`; patch/delete `/me/addresses/:id`; get/post `/me/consents` |
+| Engagement | `GET /me/stats`, `GET /me/referral`, `POST /referral/redeem`, `GET /devices`, `POST /devices/register`, `DELETE /devices/:id` |
+
+Versioned success responses use `{ "data": ... }`; lists also return `page: { limit, offset, hasMore, nextOffset }`. Lists default to 25 and allow 1–100 items. This implemented API uses offset pagination, not the signed cursors in the future SaaS design. The market map paginates roads and shop anchors independently using the same offset; keep requesting pages until `hasMore` is false. The basket is bounded to 100 distinct products and returns all of them. Money, stock and quantity response fields use decimal strings to avoid bigint precision loss; send safe integer numbers when writing. Basket totals are grouped by currency, exclude unavailable quantities, and do not reserve stock or initiate payment.
+
+New validation/storage errors use `{ "error": { "code", "message" }, "requestId" }`. Shared authentication and JSON-content errors preserve the existing `{ "error": "message" }` format. Unknown body fields are rejected. PATCH omission preserves a value; explicit null clears nullable fields. Published shops inside draft or archived markets are hidden from Android, as are their products and saved/followed listings. Rush results include source and timestamp; expired/future observations are excluded. Nearby radius is measured in kilometres (maximum 200). Popular shops use stored sourced ratings. Search currently uses PostgreSQL name matching.
+
+`POST /api/mobile/password` accepts `currentPassword` and `newPassword` and revokes all of that consumer's sessions; sign in again afterward. Profile edits preserve the existing authentication identity. On first versioned consumer/collector access, the backend creates the caller's `walkin.users` profile under the account's own UUID. A profile that already exists under the same email with a different ID is never adopted: the request fails with `409 identity_conflict` until an administrator links the records in the database. `/api/v1/me` returns the platform ID used by the feature tables. `/admin/users` lists every sign-in account plus any unlinked platform profile, and `PATCH /admin/users/:id/access` can disable any consumer; staff account/invitation administration remains under `/api/admin/collectors`. `avatarKey` must be a storage key under `users/{your id}/`. Basket lines whose product is no longer public keep only `productId`, `quantity` and `available: false`.
+
+Asset endpoints return registered private storage keys and manifests; they do not upload files or grant download access to private object storage. Existing storefront image APIs still return image bytes. OTP/social login, external search providers, AI generation, push delivery, checkout/orders and provider integrations require additional provider configuration and implementation. Device registration stores tokens only, referrals do not grant points automatically, and stats reflect existing reward events. The legacy storefront catalog and unified market/shop catalog remain separate datasets.
+
+Run `npm test` for the new HTTP integration suite and schema tests using isolated in-memory PGlite PostgreSQL. No configured application database is touched by those tests. Set `WALKIN_TEST_DATABASE_URL` to a disposable local PostgreSQL server with database-creation permission to also run the existing process-restart/media migration test. Run `npm run build` to verify the dashboard build.
+
 ## Dashboard access
+
+The image-collection workspace is available at `/collector` for collectors and `/admin/catalog` for administrators. Administrators land in the image library after signing in; operational metrics remain under Overview. The responsive layout uses a restrained palette, consistent spacing, an image grid, and one primary capture action. Search, sorting, and the **Needs photo** and **Unmapped** filters use the records visible to the signed-in account.
+
+Choose **New capture** to drop or select one JPG/PNG image up to 5 MiB, preview it, and enter its storefront name and market. Map placement is optional and expands when needed. Existing captures can be edited without re-uploading the photo. Unsaved edits prompt before navigation, saves retain their inputs after errors, and archiving asks for confirmation. On the dedicated `/collector/new` page, a successful save resets the photo and name while retaining the market for the next capture. The UI uses the existing authenticated storefront APIs; it does not create a second image dataset.
+
+Run `npm run test:ui` for isolated browser checks covering collection filters, image validation, create/edit/archive, map placement, save retries, and mobile layouts. This builds the client and uses a temporary HTTP fixture without accessing `DATABASE_URL`. The runner uses installed Chrome/Edge on Windows; elsewhere install Playwright Chromium (`npx playwright install chromium`) or set `WALKIN_BROWSER_PATH` to a compatible browser executable. QA screenshots are written to the ignored `.tmp/ui/` directory and show sample records only.
 
 Copy `.env.example` to `.env`, set `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` of 12–256 characters, and restart. Sign in at the root URL. The first startup with these values creates the superadmin. Once created, its password hash is stored in the database and the bootstrap password can be removed from the environment.
 
-The superadmin dashboard shows process CPU, memory, uptime, API timings, database latency, server errors and the last 200 API requests. Metrics, logs and eight-hour sessions are per server process and reset on restart. Each collector sees their own storefronts. Pre-login records remain available through the authenticated superadmin catalog API.
+The superadmin dashboard shows process CPU, memory, uptime, API timings, database latency, server errors and the last 200 API requests. Metrics and the request log are per server process and reset on restart. Eight-hour staff sessions are stored in the database, so they survive restarts and are shared by every instance. Each collector sees their own storefronts. Pre-login records remain available through the authenticated superadmin catalog API.
 
 Set `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM`, relay credentials and `APP_URL`. Use port 587 with STARTTLS or 465 with implicit TLS. For remote collectors, point `APP_URL` at a reachable HTTPS reverse proxy forwarding to the loopback server. From the superadmin dashboard enter the collector's email address and select **Email login details**. The email includes their login ID and a random temporary password valid for 24 hours. The collector must replace it on first login. Failed or expired invitations can be retried. A sent status means the SMTP relay accepted the message.
 
@@ -51,8 +99,11 @@ Point the Android client at the same backend as the dashboards. In the standard 
 
 | Method | Path | Request or response |
 | --- | --- | --- |
-| POST | `/api/mobile/register` | JSON email and password (12–256 characters), plus optional `displayName` (1–120 characters). Returns the new user ID and email with HTTP 201. |
-| POST | `/api/mobile/login` | JSON email and password. Returns `accessToken` and ISO `expiresAt` (30 days). |
+| POST | `/api/mobile/register` | JSON email and password (12–256 characters), plus optional `displayName` (1–120 characters). With email delivery configured it always answers HTTP 202 `{email, verification:"pending"}` and emails a confirmation link; the account cannot sign in until the link is confirmed. Without email delivery (local development) it returns the new user ID and email with HTTP 201. |
+| POST | `/api/mobile/verification` | JSON `email`. Sends a fresh confirmation link. Always HTTP 202. |
+| POST | `/api/password-reset` | JSON `email`, any role. Emails a one-time reset code valid for one hour. Always HTTP 202. |
+| POST | `/api/password-reset/confirm` | JSON `token` (the emailed code) and `password`. Sets the password and ends every session, 204. |
+| POST | `/api/mobile/login` | JSON email and password. Returns `accessToken` and ISO `expiresAt` (30 days). HTTP 403 means the email address is not confirmed yet. The ten most recent tokens per account stay valid. |
 | GET | `/api/mobile/me` | Returns the signed-in consumer's ID, email, display name, role and temporary-password flag. Requires a bearer token. |
 | GET | `/api/mobile/storefronts?q=market&limit=50&offset=0` | Returns `items` and `nextOffset` (null at the end). Limit 1–100. |
 | GET | `/api/mobile/storefronts/:id` | Returns id, name, market, landmark, created and photoUrl. |
@@ -70,7 +121,8 @@ Start a session with `POST /api/login`. Send the returned `walkin_sid` cookie on
 | GET | `/api/health` | Public readiness check, 200 when the database responds or 503 otherwise |
 | POST | `/api/login` | Accepts `email` and `password`, sets a session cookie and returns email, role and temporary-password state |
 | GET | `/api/me` | Current identity and temporary-password state |
-| POST | `/api/password` | Replaces the temporary password using `password` and rotates the session cookie, 204 |
+| POST | `/api/password` | Replaces the temporary password using `password`. With a permanent password, also send `currentPassword` to change it. Rotates the session cookie and ends the account's other sessions, 204 |
+| GET | `/api/admin/audit` | Persistent security audit trail, newest first: sign-ins, failures, lockouts, password changes and every administrator change. `?limit=` (max 500) and `?offset=` |
 | POST | `/api/logout` | Send an empty JSON object to end the session, 204 |
 | GET | `/api/admin/overview` | Superadmin runtime metrics, database latency, storage settings and recent requests |
 | GET | `/api/admin/logs` | Latest 200 requests, newest first. Add `?errors=true` for HTTP 4xx and 5xx |
@@ -84,7 +136,21 @@ Start a session with `POST /api/login`. Send the returned `walkin_sid` cookie on
 | DELETE | `/api/storefronts/:id` | Archive the record, 204. The database retains the row and underlying photo. Catalog and photo routes hide archived records |
 | GET | `/api/storefronts/:id/photo` | JPEG or PNG image, or HTTP 404 |
 
-Send JSON with required `name` and `market` fields, optional `landmark`, and optional `photo` containing base64 image bytes (5 MiB maximum before encoding).
+Send JSON with required `name` and `market` fields, optional `landmark`, and optional `photo` containing base64 image bytes (5 MiB maximum before encoding). The photo must decode as a JPEG or PNG; it is re-encoded before storage, which removes EXIF data such as GPS position and device details. A collector can record up to 500 storefronts per 24 hours.
+
+## Security configuration
+
+| Setting | Purpose |
+| --- | --- |
+| `APP_URL` | The public origin. When it is `https://`, session cookies are `Secure` and `Strict-Transport-Security` is sent. `NODE_ENV=production` refuses to start without it. |
+| `TRUST_PROXY` | Number of reverse proxies in front of the app, or their addresses. Without it, everyone behind the proxy shares one rate limit. |
+| `SMTP_*`, `MAIL_FROM` | Enable collector invitations, consumer email confirmation and password reset. Without them confirmation is not enforced, which is only suitable for local development. |
+| `API_DOCS` | `admin` (default), `public` or `off`. |
+| `RATE_LIMIT_PER_MINUTE` | Requests per client network per minute (default 600). Each signed-in account gets half. |
+| `DB_AUTO_MIGRATE` | Set to `false` in production and run `npm run db:migrate` with a schema-owner role, so the server's own database role needs no DDL rights. |
+| `DATABASE_ALLOW_PLAINTEXT` | A remote `DATABASE_URL` without `sslmode` is refused unless this is `true`. |
+
+Sign-in is limited to 25 failures per client network and 20 failures per account in ten minutes; the limits are stored in the database and are not reset by signing in to a different account. Passwords are hashed with scrypt (N=32768, r=8, p=3) and older hashes are upgraded at the next sign-in. `test/security-regression.test.mjs` keeps each audited issue fixed.
 
 Run `npm run build` to compile the React client. Set `WALKIN_TEST_DATABASE_URL` to a disposable local PostgreSQL server with database-creation permission before running `npm test` for PostgreSQL and catalog integration coverage. Both `npm start` and `npm run dev` compile the client automatically. Development mode watches backend and JSX files. Refresh the browser after a JSX edit.
 
@@ -92,4 +158,4 @@ Run `npm run build` to compile the React client. Set `WALKIN_TEST_DATABASE_URL` 
 
 The [application reference](docs/README.md) documents React Native, AWS-hosted APIs, and Aurora PostgreSQL.
 
-Run `npm run db:migrate` against the configured PostgreSQL writer to create or upgrade the `walkin` schema. See the [unified database design and deployment steps](docs/15_Unified_Database_Design.md#migration) and the [feature layers](docs/16_Feature_Database_Layers.md). The current catalog routes use their legacy PostgreSQL tables until they are wired to the `walkin` schema.
+Run `npm run db:migrate` against the configured PostgreSQL writer to create or upgrade the `walkin` schema and the catalog and access tables. See the [unified database design and deployment steps](docs/15_Unified_Database_Design.md#migration) and the [feature layers](docs/16_Feature_Database_Layers.md). The `/api/v1` routes use this schema. Existing `/api/storefronts` and `/api/mobile/storefronts` routes retain their legacy PostgreSQL tables.

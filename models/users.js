@@ -44,3 +44,42 @@ export async function migrateUsers(run) {
   await run('CREATE INDEX users_role_email ON users(role,email)');
   if (exists('accounts')) await run('DROP TABLE accounts');
 }
+
+// Idempotent access-control tables: verified email, shared staff sessions, one-time email
+// tokens, sign-in throttling and the audit trail. Safe to run on every migration.
+export async function migrateAccess(run) {
+  const [{ present }] = await run("SELECT count(*)::integer AS present FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='users' AND column_name='email_verified'");
+  if (!present) {
+    await run('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0,1))');
+    // Accounts that predate verification keep working. The mailbox owner can always take an
+    // address back with a password reset, which replaces the password and ends every session.
+    await run('UPDATE users SET email_verified=1');
+  }
+  // Staff mailboxes are proven by the bootstrap configuration or by an emailed invitation.
+  await run("UPDATE users SET email_verified=1 WHERE role<>'consumer' AND email_verified=0");
+  await run(`CREATE TABLE IF NOT EXISTS staff_sessions (
+    token_hash TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential TEXT NOT NULL,
+    expires TEXT NOT NULL
+  )`);
+  await run('CREATE INDEX IF NOT EXISTS staff_sessions_user ON staff_sessions(user_id)');
+  await run(`CREATE TABLE IF NOT EXISTS email_tokens (
+    token_hash TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('verify','reset')),
+    expires TEXT NOT NULL
+  )`);
+  await run('CREATE INDEX IF NOT EXISTS email_tokens_user ON email_tokens(user_id,purpose)');
+  await run('CREATE TABLE IF NOT EXISTS auth_throttle (key TEXT PRIMARY KEY NOT NULL, count INTEGER NOT NULL, until TEXT NOT NULL)');
+  await run(`CREATE TABLE IF NOT EXISTS audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL DEFAULT '',
+    outcome TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT ''
+  )`);
+  await run('CREATE INDEX IF NOT EXISTS audit_log_at ON audit_log(at)');
+}

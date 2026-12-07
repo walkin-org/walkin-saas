@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const hasTestServer = Boolean(process.env.WALKIN_TEST_DATABASE_URL);
-export const hasTestEngine = hasTestServer || Boolean(process.env.WALKIN_TEST_PGLITE_MODULE);
+export const hasTestEngine = true;
 
 export async function openTestServer(t) {
   const url = new URL(process.env.WALKIN_TEST_DATABASE_URL);
@@ -40,7 +40,7 @@ export async function openTestServer(t) {
 export async function openTestEngine(t) {
   if (hasTestServer) return (await openTestServer(t)).client;
 
-  const module = pathToFileURL(resolve(process.env.WALKIN_TEST_PGLITE_MODULE));
+  const module = process.env.WALKIN_TEST_PGLITE_MODULE ? pathToFileURL(resolve(process.env.WALKIN_TEST_PGLITE_MODULE)).href : '@electric-sql/pglite';
   const { PGlite } = await import(module);
   const db = new PGlite();
   t.after(() => db.close());

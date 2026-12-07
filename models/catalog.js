@@ -1,6 +1,7 @@
 import { connectDatabase } from '../config/database.js';
 import { legacyPhotoReader } from '../config/photos.js';
-import { migrateUsers } from './users.js';
+import { migrateUsers, migrateAccess } from './users.js';
+import { migratePostgres } from '../database/postgresql/migrate.mjs';
 
 export const storefrontFields = 'id,name,market,landmark,created,mime,owner,owner_user_id,archived,road_id,road_side,offset_m,frontage_m';
 
@@ -9,8 +10,11 @@ const schema = `CREATE TABLE IF NOT EXISTS storefronts (
   landmark TEXT NOT NULL, created TEXT NOT NULL, mime TEXT NOT NULL
 )`;
 
-export async function openCatalog() {
-  const { run, addColumn, migrate } = await connectDatabase();
+// All schema changes live here so production can run them with an owner role (npm run db:migrate)
+// and start the server with a role that has no DDL rights (DB_AUTO_MIGRATE=false).
+export async function migrateCatalog({ run, addColumn, migrate, pool }) {
+  const client = await pool.connect();
+  try { await migratePostgres(client); } finally { client.release(); }
   await run(schema, []);
   await run(`CREATE TABLE IF NOT EXISTS market_roads (
     id TEXT PRIMARY KEY, market TEXT NOT NULL, area_type TEXT NOT NULL CHECK(area_type IN ('business_market','shopping_area')),
@@ -25,6 +29,7 @@ export async function openCatalog() {
   await addColumn('storefronts','archived','INTEGER NOT NULL DEFAULT 0');
   await run('CREATE INDEX IF NOT EXISTS storefront_map ON storefronts(road_id,archived,road_side,offset_m,id)',[]);
   await migrate(migrateUsers);
+  await migrate(migrateAccess);
   await addColumn('storefronts','photo_bytes','BYTEA');
   await run('CREATE INDEX IF NOT EXISTS mobile_sessions_expiry ON mobile_sessions(expires)', []);
   await run('CREATE INDEX IF NOT EXISTS storefront_feed ON storefronts(archived,created,id)', []);
@@ -37,8 +42,15 @@ export async function openCatalog() {
       await run('UPDATE storefronts SET photo_bytes=$1 WHERE id=$2 AND photo_bytes IS NULL',[bytes,id]);
     }
   }
+}
+
+export async function openCatalog() {
+  const db = await connectDatabase();
+  const { run, transaction } = db;
+  if (process.env.DB_AUTO_MIGRATE !== 'false') await migrateCatalog(db);
   return {
     run,
+    transaction,
     list: (owner, query = '', page) => {
       const term = '%' + query.toLowerCase().replace(/[!%_]/g, '!$&') + '%';
       let sql = 'SELECT '+storefrontFields+" FROM storefronts WHERE archived=0 AND LOWER(name || ' ' || market || ' ' || landmark) LIKE $1 ESCAPE '!'";
