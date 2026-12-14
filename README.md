@@ -4,13 +4,23 @@ A Node.js 24 and Express backend with React dashboards for superadmins and data 
 
 ## Run locally
 
-From the project directory, run `npm ci`, set `DATABASE_URL` to a PostgreSQL database in `.env`, then run `npm run dev`. Open http://127.0.0.1:3000. Use `npm start` for a regular run. The application binds to loopback and stores its catalog records in the configured PostgreSQL database.
+To run without connecting to a PostgreSQL server:
+
+1. Run `npm ci` (include development dependencies, which provide PGlite).
+2. Copy `.env.example` to `.env` if you do not already have one. Set `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` of at least 12 characters for your local administrator.
+3. Run `npm run dev:local` and open http://127.0.0.1:3000.
+
+This mode uses embedded PostgreSQL (PGlite), ignores `DATABASE_URL`, and applies migrations automatically. Data persists across restarts in the git-ignored `data/local-postgres/` directory; override it with `LOCAL_DATABASE_DIR`. Run only one app process against that directory at a time. Stop the server before running another command against the same local database. Local mode is refused when `NODE_ENV=production`.
+
+Local mode also creates a test collector: **collector@example.test** / **CollectorTest123!**. Sign in at the same root URL to open the collector dashboard; SMTP is not needed. This fixture is only created for the embedded local database outside production. Existing accounts and changed passwords are preserved on restart.
+
+For commands such as `npm run seed:market`, set `DATABASE_MODE=local` in `.env` to use the same embedded database. Otherwise, commands use `DATABASE_URL`. To connect to a separate PostgreSQL server, leave `DATABASE_MODE` unset, set `DATABASE_URL` in `.env`, and run `npm run dev` (or `npm start`). The application binds to loopback by default.
 
 ### AWS development setup
 
 The Mumbai development environment uses the existing `walkin-aurora` writer, database `walkin_saas_dev` and PostgreSQL login `walkin_saas_dev_app`. The private ECR repository and ECS cluster are both named `walkin-saas-dev`. The cluster alone does not serve HTTP traffic.
 
-To run locally with the AWS CLI session, use the following PowerShell commands to find the writer and configure the current shell. If the ignored `.env` already contains these settings, just run `npm start`.
+Leave `DATABASE_MODE` unset so the application uses Aurora. To run locally with the AWS CLI session, use the following PowerShell commands to find the writer and configure the current shell. If the ignored `.env` already contains these settings, just run `npm start`.
 
 ```powershell
 $writer = aws rds describe-db-clusters --region ap-south-1 --db-cluster-identifier walkin-aurora --query "DBClusters[0].Endpoint" --output text

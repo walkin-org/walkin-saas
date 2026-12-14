@@ -16,7 +16,7 @@ function requireEncryptedConnection(connectionString) {
 
 export function databaseOptions({ DATABASE_URL: connectionString, DATABASE_IAM_AUTH } = process.env) {
   if (!connectionString) {
-    throw new Error('DATABASE_URL is required to connect to PostgreSQL.');
+    throw new Error('DATABASE_URL is required to connect to PostgreSQL. Use npm run dev:local to develop with an embedded local database.');
   }
   if (DATABASE_IAM_AUTH !== 'true') {
     requireEncryptedConnection(connectionString);
@@ -41,6 +41,11 @@ export function databaseOptions({ DATABASE_URL: connectionString, DATABASE_IAM_A
 }
 
 export async function connectDatabase() {
+  if (process.env.DATABASE_MODE === 'local') {
+    if (process.env.NODE_ENV === 'production') throw new Error('Local database mode is for development only.');
+    const { connectLocalDatabase } = await import('./local-database.js');
+    return connectLocalDatabase();
+  }
   const options = databaseOptions();
   const pool = new pg.Pool({
     ...options,

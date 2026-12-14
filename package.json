@@ -11,6 +11,7 @@
     "seed:market": "node --env-file-if-exists=.env datasets/demo-market/seed.js",
     "build": "node client-build.js",
     "dev": "node --watch --env-file-if-exists=.env server.js",
+    "dev:local": "node --watch --env-file-if-exists=.env dev-local.js",
     "start": "node --env-file-if-exists=.env server.js",
     "test": "node --test",
     "test:ui": "node test-support/dashboard-browser.mjs"

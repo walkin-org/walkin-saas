@@ -66,6 +66,16 @@ export async function accessController(db) {
     console.warn('The administrator already exists. Remove ADMIN_PASSWORD from the environment; it is only used for the first start.');
   }
 
+  // A development fixture for the embedded database only. Never reset an existing account.
+  if (env.DATABASE_MODE === 'local' && env.NODE_ENV !== 'production') {
+    const email = 'collector@example.test';
+    if (!await account(email)) {
+      await db.run(`INSERT INTO users (id,email,display_name,role,hash,created_at,email_verified)
+        VALUES ($1,$2,'Test Collector','collector',$3,$4,1) ON CONFLICT(email) DO NOTHING`,
+      [randomUUID(), email, await hash('CollectorTest123!'), now()]);
+    }
+  }
+
   const dummy = await hash(token());
   const options = { httpOnly: true, sameSite: 'strict', secure: env.APP_URL?.startsWith('https://') || false, path: '/' };
   const ttl = 8 * 3600000;
