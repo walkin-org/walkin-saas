@@ -31,10 +31,12 @@ export async function migrateCatalog({ run, addColumn, migrate, pool }) {
   await migrate(migrateUsers);
   await migrate(migrateAccess);
   await addColumn('storefronts','photo_bytes','BYTEA');
+  // Object key of a photo held in the private S3 bucket (STOREFRONT_PHOTO_BUCKET) instead of photo_bytes.
+  await addColumn('storefronts','photo_key','TEXT');
   await run('CREATE INDEX IF NOT EXISTS mobile_sessions_expiry ON mobile_sessions(expires)', []);
   await run('CREATE INDEX IF NOT EXISTS storefront_feed ON storefronts(archived,created,id)', []);
   // Copy older media one object at a time. Committed rows are skipped on retry.
-  const legacy = await run("SELECT id FROM storefronts WHERE mime <> '' AND photo_bytes IS NULL", []);
+  const legacy = await run("SELECT id FROM storefronts WHERE mime <> '' AND photo_bytes IS NULL AND photo_key IS NULL", []);
   if (legacy.length) {
     const readPhoto = legacyPhotoReader();
     for (const {id} of legacy) {
@@ -64,9 +66,10 @@ export async function openCatalog() {
       return run(sql,args);
     },
     get: async id => (await run('SELECT '+storefrontFields+' FROM storefronts WHERE id=$1 AND archived=0',[id]))[0],
-    photo: async id => (await run('SELECT mime,photo_bytes FROM storefronts WHERE id=$1 AND archived=0 AND photo_bytes IS NOT NULL',[id]))[0],
-    add: ({ id,name,market,landmark,created,mime,owner,road_id,road_side,offset_m,frontage_m,owner_user_id },bytes) =>
-      run('INSERT INTO storefronts (id,name,market,landmark,created,mime,owner,photo_bytes,road_id,road_side,offset_m,frontage_m,owner_user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',
-        [id,name,market,landmark,created,mime,owner,bytes,road_id,road_side,offset_m,frontage_m,owner_user_id])
+    photo: async id => (await run('SELECT mime,photo_bytes,photo_key FROM storefronts WHERE id=$1 AND archived=0 AND (photo_bytes IS NOT NULL OR photo_key IS NOT NULL)',[id]))[0],
+    // A photo is stored either inline (bytes) or as an S3 object key, never both.
+    add: ({ id,name,market,landmark,created,mime,owner,road_id,road_side,offset_m,frontage_m,owner_user_id },bytes,key = null) =>
+      run('INSERT INTO storefronts (id,name,market,landmark,created,mime,owner,photo_bytes,road_id,road_side,offset_m,frontage_m,owner_user_id,photo_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
+        [id,name,market,landmark,created,mime,owner,bytes,road_id,road_side,offset_m,frontage_m,owner_user_id,key])
   };
 }

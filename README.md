@@ -37,6 +37,27 @@ Use a schema owner for `npm run db:migrate` and grant the runtime role access to
 
 Build with `docker build --platform linux/amd64 -t walkin-saas-dev:local .`. The image runs as a non-root user on port 3000 and expects a production HTTPS `APP_URL`. When deploying an ECS service, grant the task role `rds-db:connect` only on `arn:aws:rds-db:ap-south-1:ACCOUNT_ID:dbuser:CLUSTER_RESOURCE_ID/walkin_saas_dev_app`. Use a separate execution role for ECR pulls, logs and secret injection. Configure the HTTPS origin, trusted proxy, initial admin and SMTP before public access. Keep bootstrap and SMTP credentials in Secrets Manager and remove the bootstrap password after first use.
 
+### Storefront photo bucket
+
+Set `STOREFRONT_PHOTO_BUCKET` (and `AWS_REGION=ap-south-1`) to store storefront photos in a private S3 bucket instead of the database. Each photo is one object at `storefronts/<uuid>`; the row keeps only that key in `storefronts.photo_key`. Photos are still served only through the authenticated `/api/storefronts/:id/photo` and `/api/mobile/storefronts/:id/photo` routes, so the bucket needs no public access, CORS or presigned URLs. Photos already stored in the database keep working and are not moved. With the variable unset, or in `DATABASE_MODE=local`, photos stay in the database.
+
+The Mumbai development bucket is `walkin-saas-dev-images-350445709149-ap-south-1`. It blocks all public access, enforces bucket-owner ownership, encrypts with AES256, denies requests that are not over TLS, and keeps replaced or deleted photos as old versions for 30 days. To run locally against it, set `STOREFRONT_PHOTO_BUCKET` to that name and `AWS_REGION=ap-south-1`, with a signed-in AWS profile active (for example `$env:AWS_PROFILE = 'walkin-rds-dev'`).
+
+Any other bucket must block all public access, use default encryption, and deny requests that are not over TLS. The application needs only these permissions (locally, your signed-in AWS profile is used). The `WalkinApiTask` role of the `walkin-api` ECS service already has them as the inline policy `StorefrontImages`; the service uses the bucket once its task definition sets `STOREFRONT_PHOTO_BUCKET` and `AWS_REGION` and runs an image that includes this storage code:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+    "Resource": "arn:aws:s3:::BUCKET_NAME/storefronts/*"
+  }]
+}
+```
+
+The `photo_key` column is added by `npm run db:migrate`; run it with the schema owner before starting a server that has `DB_AUTO_MIGRATE=false`.
+
 ## Swagger API testing
 
 Sign in as the administrator at http://127.0.0.1:3000, then open **http://127.0.0.1:3000/api/docs/**. The reference and `/api/openapi.json` require an administrator session by default; set `API_DOCS=public` for local development without signing in first, or `API_DOCS=off` to remove them. Swagger UI and its assets are served locally. The live OpenAPI document is at `/api/openapi.json` and contains the implemented endpoints, including the existing staff and mobile APIs. It is generated from the versioned route registrations; the separate `doc/unified/05-openapi.json` remains a future multi-tenant design.

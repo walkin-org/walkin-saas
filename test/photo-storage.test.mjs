@@ -1,0 +1,104 @@
+// Storefront photos in S3, exercised with an in-memory stand-in for the S3 client.
+// No AWS request is made.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import sharp from 'sharp';
+import { storefrontPhotos } from '../config/photos.js';
+import { storefrontController } from '../controllers/storefront.js';
+
+function fakeS3() {
+  const objects = new Map();
+  return {
+    objects,
+    async send(command) {
+      const { Bucket, Key, Body, ContentType, ServerSideEncryption } = command.input;
+      assert.equal(Bucket, 'test-bucket');
+      switch (command.constructor.name) {
+        case 'PutObjectCommand':
+          assert.equal(ServerSideEncryption, 'AES256');
+          objects.set(Key, { Body, ContentType });
+          return {};
+        case 'GetObjectCommand': {
+          const object = objects.get(Key);
+          if (!object) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+          return { Body: { transformToByteArray: async () => new Uint8Array(object.Body) } };
+        }
+        case 'DeleteObjectCommand':
+          objects.delete(Key);
+          return {};
+        default: throw new Error('Unexpected command ' + command.constructor.name);
+      }
+    },
+  };
+}
+function response() {
+  const res = { statusCode: 200, headers: {} };
+  res.status = code => { res.statusCode = code; return res; };
+  res.json = body => { res.body = body; return res; };
+  res.type = mime => { res.headers.type = mime; return res; };
+  res.send = body => { res.body = body; return res; };
+  res.sendStatus = code => { res.statusCode = code; return res; };
+  return res;
+}
+
+test('storage is off without a bucket and in local database mode', () => {
+  assert.equal(storefrontPhotos({}), null);
+  assert.equal(storefrontPhotos({ STOREFRONT_PHOTO_BUCKET: 'test-bucket', DATABASE_MODE: 'local' }), null);
+});
+
+test('only storefront photo keys are accepted', async () => {
+  const photos = storefrontPhotos({ STOREFRONT_PHOTO_BUCKET: 'test-bucket' }, fakeS3());
+  for (const key of ['../secrets', 'storefronts/../x', 'other/3b241101-e2bb-4255-8caf-4136c566a962', '']) {
+    await assert.rejects(photos.get(key), /Invalid storefront photo key/);
+    await assert.rejects(photos.remove(key), /Invalid storefront photo key/);
+  }
+});
+
+test('create, read and replace keep bytes in the bucket and only the key in the row', async () => {
+  const s3 = fakeS3();
+  const photos = storefrontPhotos({ STOREFRONT_PHOTO_BUCKET: 'test-bucket' }, s3);
+  const rows = new Map();
+  const catalog = {
+    add: async (row, bytes, key) => { rows.set(row.id, { ...row, photo_bytes: bytes, photo_key: key }); },
+    photo: async id => rows.get(id),
+    run: async (sql, args) => {
+      if (sql.startsWith('SELECT count')) return [{ recent: 0 }];
+      if (sql.startsWith('SELECT photo_key')) return [{ photo_key: rows.get(args[0])?.photo_key }];
+      assert.match(sql, /^UPDATE storefronts SET name=\$1,market=\$2,landmark=\$3,mime=\$4,photo_key=\$5,photo_bytes=NULL/);
+      const row = rows.get(args.at(-1));
+      if (!row) return [];
+      Object.assign(row, { name: args[0], mime: args[3], photo_key: args[4], photo_bytes: null });
+      return [row];
+    },
+  };
+  const controller = storefrontController(catalog, photos);
+  const image = async color => (await sharp({ create: { width: 4, height: 4, channels: 3, background: color } }).png().toBuffer()).toString('base64');
+  const user = { id: 'u1', email: 'collector@example.test', role: 'collector' };
+
+  const created = response();
+  await controller.create({ user, details: { name: 'Shop', market: 'Market', landmark: '' }, body: { photo: await image('#ff0000') } }, created);
+  assert.equal(created.statusCode, 201);
+  const row = rows.get(created.body.id);
+  assert.equal(row.photo_bytes, null);
+  assert.match(row.photo_key, /^storefronts\/[0-9a-f-]{36}$/);
+  assert.equal(s3.objects.size, 1);
+  assert.equal(s3.objects.get(row.photo_key).ContentType, 'image/png');
+  assert.equal(JSON.stringify(created.body).includes('photo_key'), false);
+
+  const read = response();
+  await controller.photo({ params: { id: row.id } }, read);
+  assert.equal(read.headers.type, 'image/png');
+  assert.equal((await sharp(read.body).metadata()).width, 4);
+
+  const firstKey = row.photo_key;
+  const updated = response();
+  await controller.update({ user, params: { id: row.id }, details: { name: 'Shop 2', market: 'Market', landmark: '' }, body: { photo: await image('#00ff00') } }, updated);
+  assert.equal(updated.statusCode, 200);
+  assert.notEqual(row.photo_key, firstKey);
+  assert.deepEqual([...s3.objects.keys()], [row.photo_key]);
+
+  // A failed insert must not leave an orphaned object.
+  catalog.add = async () => { throw new Error('insert failed'); };
+  await assert.rejects(controller.create({ user, details: { name: 'X', market: 'Y', landmark: '' }, body: { photo: await image('#0000ff') } }, response()), /insert failed/);
+  assert.equal(s3.objects.size, 1);
+});
