@@ -1,4 +1,6 @@
 import pg from 'pg';
+import { Signer } from '@aws-sdk/rds-signer';
+import { setTimeout as delay } from 'node:timers/promises';
 
 // Refuse to send credentials and data to a remote database over an unencrypted connection.
 function requireEncryptedConnection(connectionString) {
@@ -12,17 +14,56 @@ function requireEncryptedConnection(connectionString) {
   throw new Error('DATABASE_URL points at a remote host without TLS. Add sslmode=verify-full (recommended) or set DATABASE_ALLOW_PLAINTEXT=true for a trusted private network.');
 }
 
-export async function connectDatabase() {
-  const connectionString = process.env.DATABASE_URL;
+export function databaseOptions({ DATABASE_URL: connectionString, DATABASE_IAM_AUTH } = process.env) {
   if (!connectionString) {
     throw new Error('DATABASE_URL is required to connect to PostgreSQL.');
   }
-  requireEncryptedConnection(connectionString);
+  if (DATABASE_IAM_AUTH !== 'true') {
+    requireEncryptedConnection(connectionString);
+    return { connectionString, connectionTimeoutMillis: 10000 };
+  }
+
+  const url = new URL(connectionString);
+  const region = url.hostname.match(/^[a-z0-9-]+\.[a-z0-9-]+\.([a-z0-9-]+)\.rds\.amazonaws\.com$/)?.[1];
+  if (!region || !['postgres:', 'postgresql:'].includes(url.protocol) ||
+      !url.username || url.password || url.pathname.length < 2 || url.hash ||
+      url.search !== '?sslmode=verify-full') {
+    throw new Error('IAM requires postgresql://USER@RDS_ENDPOINT:5432/DB?sslmode=verify-full without a password or additional options.');
+  }
+  const host = url.hostname, port = Number(url.port || 5432), user = decodeURIComponent(url.username);
+  const signer = new Signer({ region, hostname: host, port, username: user });
+  // Resolve a fresh token for each physical connection, including after an Aurora auto-pause.
+  return {
+    host, port, user, database: decodeURIComponent(url.pathname.slice(1)),
+    ssl: { rejectUnauthorized: true }, password: () => signer.getAuthToken(),
+    connectionTimeoutMillis: 60000,
+  };
+}
+
+export async function connectDatabase() {
+  const options = databaseOptions();
   const pool = new pg.Pool({
-    connectionString, connectionTimeoutMillis: 10000,
+    ...options,
     // Bound slow queries so one expensive search cannot hold a pooled connection indefinitely.
     statement_timeout: 20000, query_timeout: 25000, idle_in_transaction_session_timeout: 30000,
   });
+  // Aurora can reject the initial handshake while resuming. Retry only connection
+  // acquisition, before sending any application or migration statements.
+  if (typeof options.password === 'function') {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const client = await pool.connect();
+        client.release();
+        break;
+      } catch (error) {
+        if (attempt >= 3 || !['08001', '57P03', 'EAI_AGAIN', 'ENOTFOUND'].includes(error.code)) {
+          await pool.end();
+          throw error;
+        }
+        await delay(3000 * attempt);
+      }
+    }
+  }
   const run = async (sql, values) => (await pool.query(sql, values)).rows;
   const addColumn = (table, column, definition) => pool.query('ALTER TABLE '+table+' ADD COLUMN IF NOT EXISTS '+column+' '+definition);
   const migrate = async work => {

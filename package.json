@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.800.0",
+    "@aws-sdk/rds-signer": "^3.1189.0",
     "esbuild": "^0.28.2",
     "express": "^5.1.0",
     "nodemailer": "^10.6.0",

@@ -6,6 +6,27 @@ A Node.js 24 and Express backend with React dashboards for superadmins and data 
 
 From the project directory, run `npm ci`, set `DATABASE_URL` to a PostgreSQL database in `.env`, then run `npm run dev`. Open http://127.0.0.1:3000. Use `npm start` for a regular run. The application binds to loopback and stores its catalog records in the configured PostgreSQL database.
 
+### AWS development setup
+
+The Mumbai development environment uses the existing `walkin-aurora` writer, database `walkin_saas_dev` and PostgreSQL login `walkin_saas_dev_app`. The private ECR repository and ECS cluster are both named `walkin-saas-dev`. The cluster alone does not serve HTTP traffic.
+
+To run locally with the AWS CLI session, use the following PowerShell commands to find the writer and configure the current shell. If the ignored `.env` already contains these settings, just run `npm start`.
+
+```powershell
+$writer = aws rds describe-db-clusters --region ap-south-1 --db-cluster-identifier walkin-aurora --query "DBClusters[0].Endpoint" --output text
+if ($LASTEXITCODE -ne 0 -or !$writer) { throw "Cannot find the Aurora writer" }
+$env:DATABASE_URL = "postgresql://walkin_saas_dev_app@${writer}:5432/walkin_saas_dev?sslmode=verify-full"
+$env:DATABASE_IAM_AUTH = 'true'
+$env:DB_AUTO_MIGRATE = 'false'
+npm start
+```
+
+The SDK signs each new connection using the active AWS credentials. The Aurora internet access gateway uses a publicly trusted certificate. Keep TLS verification enabled. The first connection after auto-pause can take over a minute. Check `http://127.0.0.1:3000/api/health` for readiness. Stop the server when idle because its scheduled cleanup queries can wake Aurora.
+
+Use a schema owner for `npm run db:migrate` and grant the runtime role access to new tables as needed. [The one-time role setup](database/aurora-dev-role.sql) is for a fresh, migrated development database. It has already run in Mumbai. Keep `WALKIN_TEST_DATABASE_URL` pointed at a disposable **local** PostgreSQL instance.
+
+Build with `docker build --platform linux/amd64 -t walkin-saas-dev:local .`. The image runs as a non-root user on port 3000 and expects a production HTTPS `APP_URL`. When deploying an ECS service, grant the task role `rds-db:connect` only on `arn:aws:rds-db:ap-south-1:ACCOUNT_ID:dbuser:CLUSTER_RESOURCE_ID/walkin_saas_dev_app`. Use a separate execution role for ECR pulls, logs and secret injection. Configure the HTTPS origin, trusted proxy, initial admin and SMTP before public access. Keep bootstrap and SMTP credentials in Secrets Manager and remove the bootstrap password after first use.
+
 ## Swagger API testing
 
 Sign in as the administrator at http://127.0.0.1:3000, then open **http://127.0.0.1:3000/api/docs/**. The reference and `/api/openapi.json` require an administrator session by default; set `API_DOCS=public` for local development without signing in first, or `API_DOCS=off` to remove them. Swagger UI and its assets are served locally. The live OpenAPI document is at `/api/openapi.json` and contains the implemented endpoints, including the existing staff and mobile APIs. It is generated from the versioned route registrations; the separate `doc/unified/05-openapi.json` remains a future multi-tenant design.
@@ -75,7 +96,7 @@ Each installation uses one database. The `users` table holds the three identitie
 
 On startup, the identity migration copies legacy accounts, links existing session tokens and storefront owners to their user IDs, and commits the changes together. Existing password hashes and invitation state are preserved. Legacy creation times remain null because the earlier schema did not record them. Unmatched historical owner emails remain visible to superadmins. Creating a storefront and its image is one SQL insert. Lists select metadata only.
 
-- **Amazon Aurora PostgreSQL** uses the cluster writer endpoint for catalog writes. Set `DATABASE_URL` with `sslmode=verify-full` and configure the AWS RDS CA bundle before starting Node. The current catalog starts in PostgreSQL's configured default schema and needs permission to create its legacy tables. The new application schema uses `walkin`.
+- **Amazon Aurora PostgreSQL** uses the cluster writer endpoint for catalog writes. Set `DATABASE_URL` with `sslmode=verify-full`. For direct VPC connections, configure the AWS RDS CA bundle before starting Node. For the Mumbai internet access gateway, follow [AWS development setup](#aws-development-setup). The migration owner creates the legacy tables in the default schema and the application tables in `walkin`.
 - **Existing photos** — on startup the backend copies images from the previous `DATA_DIR/photos` directory or configured private S3/R2 bucket into the same database, including archived rows. Keep the original source and read credentials available until migration completes. If a source image is missing, restore it and restart. Completed copies are skipped and original objects are retained.
 
 ## Android API
@@ -149,6 +170,7 @@ Send JSON with required `name` and `market` fields, optional `landmark`, and opt
 | `RATE_LIMIT_PER_MINUTE` | Requests per client network per minute (default 600). Each signed-in account gets half. |
 | `DB_AUTO_MIGRATE` | Set to `false` in production and run `npm run db:migrate` with a schema-owner role, so the server's own database role needs no DDL rights. |
 | `DATABASE_ALLOW_PLAINTEXT` | A remote `DATABASE_URL` without `sslmode` is refused unless this is `true`. |
+| `DATABASE_IAM_AUTH` | Set to `true` for passwordless Aurora IAM connections. Requires an RDS endpoint and `?sslmode=verify-full` as the only URL option. |
 
 Sign-in is limited to 25 failures per client network and 20 failures per account in ten minutes; the limits are stored in the database and are not reset by signing in to a different account. Passwords are hashed with scrypt (N=32768, r=8, p=3) and older hashes are upgraded at the next sign-in. `test/security-regression.test.mjs` keeps each audited issue fixed.
 

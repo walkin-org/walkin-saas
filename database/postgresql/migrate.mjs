@@ -56,7 +56,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       throw new Error('Set DATABASE_URL to your PostgreSQL writer endpoint, then run npm run db:migrate.');
     }
     const { Client } = (await import('pg')).default;
-    const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10000 });
+    const { databaseOptions } = await import('../../config/database.js');
+    const client = new Client(databaseOptions());
     try {
       await client.connect();
       const applied = await migratePostgres(client);
