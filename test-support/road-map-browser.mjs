@@ -48,7 +48,8 @@ const oldRoad=randomUUID(),oldShops=[
   {id:randomUUID(),name:'Unmapped',road_id:null,road_side:null,offset_m:null,mime:'image/png',archived:0}];
 app.get('/api/roads',(_req,res)=>res.json([{id:oldRoad,market:'Old Town',area_type:'business_market',name:'Station Road',start_label:'Station',end_label:'Clock tower',length_m:80}]));
 app.get('/api/storefronts',(_req,res)=>res.json(oldShops));
-app.get('/api/storefronts/:id/photo',(_req,res)=>res.type('image/webp').send(sizes[0].tile));
+const wide=await sharp(sizes[0].tile).resize(900,420,{fit:'cover',position:'top'}).webp().toBuffer();
+app.get('/api/storefronts/:id/photo',(_req,res)=>res.type('image/webp').send(wide));
 // Two shops per side per page, so the page has to follow nextPage and pass the version back.
 app.get('/api/v1/roads/:id/strip',(req,res)=>{
   if(req.params.id!==roadId)return res.status(404).json({error:{code:'not_found',message:'Record not found.'}});
@@ -121,13 +122,19 @@ try{
   assert.deepEqual(await page.locator('.roadmap-tile').evaluateAll(list=>list.map(el=>el.querySelector('.roadmap-name').textContent.trim()+' '+el.querySelector('.roadmap-distance').textContent)),
     ['L1 Old Book Stall 12 m','L2 Corner Bakery 55 m','R1 Key Maker 20 m']);
   assert.equal(await page.getByText('No photo').count(),1);
-  // The whole photo is shown: the picture keeps its own proportions and fills the tile exactly.
-  const shape=await page.locator('.roadmap-tile.whole img').first().evaluate(async img=>{
-    await img.decode();
-    const box=img.getBoundingClientRect(),tile=img.parentElement.getBoundingClientRect();
-    return {drawn:box.width/box.height,natural:img.naturalWidth/img.naturalHeight,fills:Math.abs(tile.height-box.height)<1&&Math.abs(tile.width-box.width)<1};
-  });
-  assert.ok(Math.abs(shape.drawn-shape.natural)<0.02&&shape.fills,'Collection photos must not be cropped');
+  // Photos are turned to face the road and shown whole: the turned picture fills its tile exactly.
+  const shapes=await page.locator('.roadmap-tile.turned').evaluateAll(list=>Promise.all(list.map(async tile=>{
+    const img=tile.querySelector('img');await img.decode();
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    const box=img.getBoundingClientRect(),frame=tile.getBoundingClientRect();
+    return {side:tile.dataset.side,transform:img.style.transform,drawn:box.height/box.width,natural:img.naturalWidth/img.naturalHeight,
+      fills:Math.abs(frame.height-box.height)<1.5&&Math.abs(frame.width-box.width)<1.5};
+  })));
+  assert.equal(shapes.length,2);
+  for(const shape of shapes){
+    assert.ok(shape.fills&&Math.abs(shape.drawn-shape.natural)<0.03,'A turned photo must fill its tile without cropping');
+    assert.ok(shape.transform.endsWith(shape.side==='left'?'rotate(-90deg)':'rotate(90deg)'));
+  }
   await page.screenshot({path:'.tmp/ui/road-map-collection.png',fullPage:true});
   assert.deepEqual(errors.filter(e=>!e.includes('404')),[]);
   console.log('Road map preview passed: 12 tiles, '+stripRequests.length+' strip requests, '+photos.length+' image requests.');

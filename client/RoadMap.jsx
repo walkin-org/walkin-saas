@@ -41,15 +41,22 @@ async function loadCollection(id,roads){
 }
 
 function CollectionTile({item,side}){
-  const [failed,fail]=useState(false);
+  const [failed,fail]=useState(false),[shape,setShape]=useState(null);
+  // Each photo is turned a quarter so the shopfront faces the road: the ground in the photo
+  // meets the road edge. The tile takes the turned photo's shape, so nothing is cropped.
+  const turn=side==='left'?-90:90;
+  const frame=shape?{aspectRatio:shape.height+' / '+shape.width}:undefined;
+  const picture=shape?{width:shape.width/shape.height*100+'%',height:shape.height/shape.width*100+'%',
+    transform:'translate(-50%,-50%) rotate('+turn+'deg)'}:{visibility:'hidden'};
   const inside=<>
-    {item.photo&&!failed?<img loading="lazy" src={item.photo} alt="" onError={()=>fail(true)}/>:
+    {item.photo&&!failed?<img loading="lazy" src={item.photo} alt="" style={picture} onError={()=>fail(true)}
+      onLoad={event=>setShape({width:event.target.naturalWidth,height:event.target.naturalHeight})}/>:
       <span className="roadmap-missing">{item.photo?'Photo unavailable':'No photo'}</span>}
     <span className="roadmap-distance">{Math.round(item.offsetM)} m</span>
     <span className="roadmap-name"><b>{item.label}</b> {item.name}</span>
   </>;
   return <li>{item.photo&&!failed?
-    <a className="roadmap-tile whole" data-side={side} data-capture={item.captureId} href={item.photo} target="_blank" rel="noreferrer"
+    <a className="roadmap-tile turned" style={frame} data-side={side} data-capture={item.captureId} href={item.photo} target="_blank" rel="noreferrer"
       aria-label={'Open photo of '+item.label+' '+item.name}>{inside}</a>:
     <div className="roadmap-tile" data-side={side} data-capture={item.captureId}>{inside}</div>}</li>;
 }
