@@ -1,0 +1,122 @@
+name: Test and deploy
+
+# Every push to main is tested, built and rolled out to the dev service.
+# Database migrations are not run here: apply them as the schema owner before
+# pushing code that needs them (npm run db:migrate).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Never run two rollouts of the same service at once.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  DEPLOY_ROLE: arn:aws:iam::350445709149:role/WalkinGitHubDeploy
+  ECR_REPOSITORY: walkin-saas-dev
+  ECS_CLUSTER: walkin-saas-dev
+  ECS_SERVICE: walkin-api
+  CONTAINER: Main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+
+  deploy:
+    needs: test
+    # Only main is trusted by the AWS role. Pull requests stop after the tests.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # Short-lived credentials from GitHub's identity token. No access keys are stored.
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: registry
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image
+        id: image
+        env:
+          REPOSITORY: ${{ steps.registry.outputs.registry }}/${{ env.ECR_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          # Tags in this repository are immutable, so each run gets its own.
+          tag="api-${GITHUB_SHA::7}-run${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          docker build --platform linux/amd64 -t "$REPOSITORY:$tag" .
+          docker push "$REPOSITORY:$tag"
+          digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$tag" \
+            --query 'imageDetails[0].imageDigest' --output text)
+          echo "reference=$REPOSITORY@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Register the task definition
+        id: task
+        env:
+          IMAGE: ${{ steps.image.outputs.reference }}
+        run: |
+          set -euo pipefail
+          # Start from what is running now so settings changed in AWS are kept. Only the image changes.
+          current=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' --output text)
+          aws ecs describe-task-definition --task-definition "$current" --query taskDefinition > current.json
+          jq --arg image "$IMAGE" --arg name "$CONTAINER" '
+            del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy,.deregisteredAt)
+            | (.containerDefinitions[] | select(.name==$name) | .image) = $image' current.json > next.json
+          jq -e --arg image "$IMAGE" '[.containerDefinitions[] | select(.image==$image)] | length == 1' next.json > /dev/null
+          arn=$(aws ecs register-task-definition --cli-input-json file://next.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text)
+          echo "arn=$arn" >> "$GITHUB_OUTPUT"
+          echo "previous=$current" >> "$GITHUB_OUTPUT"
+
+      - name: Roll out and wait
+        env:
+          TASK: ${{ steps.task.outputs.arn }}
+        run: |
+          set -euo pipefail
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --task-definition "$TASK" \
+            --query 'service.deployments[0].rolloutState' --output text
+          # The service shifts traffic gradually and rolls back by itself on failure.
+          for attempt in $(seq 1 80); do
+            read -r state running <<< "$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+              --query 'services[0].deployments[?status==`PRIMARY`]|[0].[rolloutState,taskDefinition]' --output text)"
+            echo "$(date -u +%H:%M:%S) $state $running"
+            if [ "$running" != "$TASK" ]; then
+              echo "::error::The service rolled back to $running. Check the service events and container logs."
+              exit 1
+            fi
+            case "$state" in
+              COMPLETED) exit 0 ;;
+              FAILED) echo "::error::The rollout failed."; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::The rollout did not finish in 20 minutes."
+          exit 1
+
+      - name: Check the live service
+        run: curl --fail --silent --show-error --max-time 20 https://api.visiteksolutions.in/api/health

@@ -39,6 +39,16 @@ app.get('/api/me',(_req,res)=>res.json({id:randomUUID(),email:'admin@example.tes
 app.get('/api/v1/admin/survey-roads',(_req,res)=>res.json({data:[
   {...road,stripVersion:3,roadSide:'left'},{...road,stripVersion:3,roadSide:'right'},
   {id:draftId,name:'Temple Lane',lengthM:90,startLabel:'Gate',endLabel:'Tank',stripVersion:0}]}));
+// One road mapped under Image collection: two shops on the left, one on the right without a photo.
+const oldRoad=randomUUID(),oldShops=[
+  {id:randomUUID(),name:'Corner Bakery',road_id:oldRoad,road_side:'left',offset_m:55,mime:'image/png',archived:0},
+  {id:randomUUID(),name:'Old Book Stall',road_id:oldRoad,road_side:'left',offset_m:12,mime:'image/png',archived:0},
+  {id:randomUUID(),name:'Key Maker',road_id:oldRoad,road_side:'right',offset_m:20,mime:null,archived:0},
+  {id:randomUUID(),name:'Closed Shop',road_id:oldRoad,road_side:'right',offset_m:30,mime:'image/png',archived:1},
+  {id:randomUUID(),name:'Unmapped',road_id:null,road_side:null,offset_m:null,mime:'image/png',archived:0}];
+app.get('/api/roads',(_req,res)=>res.json([{id:oldRoad,market:'Old Town',area_type:'business_market',name:'Station Road',start_label:'Station',end_label:'Clock tower',length_m:80}]));
+app.get('/api/storefronts',(_req,res)=>res.json(oldShops));
+app.get('/api/storefronts/:id/photo',(_req,res)=>res.type('image/webp').send(sizes[0].tile));
 // Two shops per side per page, so the page has to follow nextPage and pass the version back.
 app.get('/api/v1/roads/:id/strip',(req,res)=>{
   if(req.params.id!==roadId)return res.status(404).json({error:{code:'not_found',message:'Record not found.'}});
@@ -105,6 +115,13 @@ try{
   await page.getByRole('combobox',{name:'Road'}).selectOption(draftId);
   await page.getByText('no published side yet').waitFor();
   assert.equal(await page.locator('.roadmap-tile').count(),0);
+  await page.getByRole('combobox',{name:'Road'}).selectOption('collection:'+oldRoad);
+  await page.locator('.roadmap-tile img').first().waitFor();
+  assert.match(await page.locator('.roadmap-summary').innerText(),/Station Road · Old Town · 80 m · 2 left · 1 right · from Image collection, not reviewed/);
+  assert.deepEqual(await page.locator('.roadmap-tile').evaluateAll(list=>list.map(el=>el.querySelector('.roadmap-name').textContent.trim()+' '+el.querySelector('.roadmap-distance').textContent)),
+    ['L1 Old Book Stall 12 m','L2 Corner Bakery 55 m','R1 Key Maker 20 m']);
+  assert.equal(await page.getByText('No photo').count(),1);
+  await page.screenshot({path:'.tmp/ui/road-map-collection.png',fullPage:true});
   assert.deepEqual(errors.filter(e=>!e.includes('404')),[]);
   console.log('Road map preview passed: 12 tiles, '+stripRequests.length+' strip requests, '+photos.length+' image requests.');
 }finally{

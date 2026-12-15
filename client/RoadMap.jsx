@@ -24,6 +24,36 @@ async function loadStrip(id){
   }
 }
 
+// Roads mapped under Image collection are older, unreviewed records. They are shown here so
+// an administrator can see their placement, and are labelled so they are not mistaken for
+// a published survey.
+const collection='collection:';
+async function loadCollection(id,roads){
+  const road=roads.find(item=>item.id===collection+id);
+  if(!road){const error=Error('Road not found');error.status=404;throw error;}
+  const shops=(await api('storefronts')).filter(shop=>shop.road_id===id&&!shop.archived)
+    .sort((a,b)=>a.offset_m-b.offset_m||a.id.localeCompare(b.id));
+  const side=name=>shops.filter(shop=>shop.road_side===name).map((shop,index)=>({captureId:shop.id,
+    label:name[0].toUpperCase()+(index+1),name:shop.name,offsetM:shop.offset_m,
+    photo:shop.mime?'/api/storefronts/'+shop.id+'/photo':null}));
+  return {collection:true,road:{id,name:road.name,lengthM:road.lengthM,startLabel:road.startLabel,endLabel:road.endLabel},
+    left:side('left'),right:side('right')};
+}
+
+function CollectionTile({item,side}){
+  const [failed,fail]=useState(false);
+  const inside=<>
+    {item.photo&&!failed?<img loading="lazy" src={item.photo} alt="" onError={()=>fail(true)}/>:
+      <span className="roadmap-missing">{item.photo?'Photo unavailable':'No photo'}</span>}
+    <span className="roadmap-distance">{Math.round(item.offsetM)} m</span>
+    <span className="roadmap-name"><b>{item.label}</b> {item.name}</span>
+  </>;
+  return <li>{item.photo&&!failed?
+    <a className="roadmap-tile" data-side={side} data-capture={item.captureId} href={item.photo} target="_blank" rel="noreferrer"
+      aria-label={'Open photo of '+item.label+' '+item.name}>{inside}</a>:
+    <div className="roadmap-tile" data-side={side} data-capture={item.captureId}>{inside}</div>}</li>;
+}
+
 function Tile({item,side}){
   const frame=useRef(null);
   const [near,setNear]=useState(false),[full,expand]=useState(false);
@@ -52,10 +82,13 @@ export function RoadMap(){
   const [roads,setRoads]=useState(null),[selected,select]=useState(()=>new URLSearchParams(location.search).get('road')||'');
   const [strip,setStrip]=useState(null),[busy,setBusy]=useState(false),[message,tell]=useState('');
   const [phone,setPhone]=useState(true);
-  const request=useRef(0);
+  const request=useRef(0),listed=useRef([]);
   async function listRoads(){
     const {data}=await api('v1/admin/survey-roads');
-    const unique=[...new Map(data.map(road=>[road.id,road])).values()];
+    const mapped=(await api('roads')).map(road=>({id:collection+road.id,name:road.name+' · '+road.market,collection:true,
+      lengthM:road.length_m,startLabel:road.start_label,endLabel:road.end_label}));
+    const unique=[...new Map(data.map(road=>[road.id,road])).values(),...mapped];
+    listed.current=unique;
     setRoads(unique);
     return unique;
   }
@@ -63,7 +96,7 @@ export function RoadMap(){
     const current=++request.current;
     setBusy(true);tell('');setStrip(null);
     try{
-      const data=await loadStrip(id);
+      const data=id.startsWith(collection)?await loadCollection(id.slice(collection.length),listed.current):await loadStrip(id);
       if(current===request.current)setStrip(data);
     }catch(error){
       if(current===request.current)tell(error.status===404?'This road has no published side yet, or its market is not published. Publish a side under Road surveys to see it here.':error.message);
@@ -78,7 +111,7 @@ export function RoadMap(){
   }
   useEffect(()=>{
     listRoads().then(list=>{
-      const first=list.find(road=>road.id===selected)||list.find(road=>road.stripVersion>0);
+      const first=list.find(road=>road.id===selected)||list.find(road=>road.stripVersion>0)||list.find(road=>road.collection);
       if(first)choose(first.id);
       else if(selected)choose('');
     }).catch(error=>tell(error.message));
@@ -91,7 +124,7 @@ export function RoadMap(){
     <div className="survey-actions roadmap-controls">
       <label>Road<select value={selected} disabled={!roads?.length} onChange={event=>choose(event.target.value)}>
         {!selected&&<option value="">Choose a road</option>}
-        {roads?.map(item=><option key={item.id} value={item.id}>{item.name}{item.stripVersion>0?'':' (not published)'}</option>)}
+        {roads?.map(item=><option key={item.id} value={item.id}>{item.name}{item.collection?' (image collection)':item.stripVersion>0?'':' (not published)'}</option>)}
       </select></label>
       <div role="group" aria-label="Preview width">
         <button className={phone?'':'quiet'} aria-pressed={phone} onClick={()=>setPhone(true)}>Phone</button>
@@ -99,17 +132,17 @@ export function RoadMap(){
       </div>
     </div>
     <p role="status">{busy?'Loading road…':message}</p>
-    {roads&&!roads.length&&<article><h2>No roads yet</h2><p>Draw a road and publish a side under <a href="/admin/surveys">Road surveys</a>. It will appear here as members see it.</p></article>}
+    {roads&&!roads.length&&<article><h2>No roads yet</h2><p>Draw a road and publish a side under <a href="/admin/surveys">Road surveys</a>, or map a shop to a road under <a href="/">Image collection</a>.</p></article>}
     {road&&<>
-      <p className="roadmap-summary"><strong>{road.name}</strong> · {Math.round(road.lengthM)} m · {strip.left.length} left · {strip.right.length} right · version {strip.version}
-        {' · '}<a href={'/strip/'+road.id}>Open member view</a></p>
-      {!strip.left.length&&!strip.right.length?<article>No shops are visible on this road. Photos may have been withdrawn.</article>:
+      <p className="roadmap-summary"><strong>{road.name}</strong> · {Math.round(road.lengthM)} m · {strip.left.length} left · {strip.right.length} right{strip.collection?' · from Image collection, not reviewed or published to members':
+        <> · version {strip.version} · <a href={'/strip/'+road.id}>Open member view</a></>}</p>
+      {!strip.left.length&&!strip.right.length?<article>{strip.collection?'No shops are mapped to this road yet.':'No shops are visible on this road. Photos may have been withdrawn.'}</article>:
       <div className={phone?'roadmap-canvas phone':'roadmap-canvas'}>
         <p className="roadmap-end">{road.endLabel} <small>end · {Math.round(road.lengthM)} m</small></p>
         <div className="roadmap-lanes">
-          <ol className="roadmap-side" aria-label="Left side, from the start">{strip.left.map(item=><Tile key={item.captureId} item={item} side="left"/>)}</ol>
+          <ol className="roadmap-side" aria-label="Left side, from the start">{strip.left.map(item=>strip.collection?<CollectionTile key={item.captureId} item={item} side="left"/>:<Tile key={item.captureId} item={item} side="left"/>)}</ol>
           <div className="roadmap-road" aria-hidden="true"><span>↑</span></div>
-          <ol className="roadmap-side" aria-label="Right side, from the start">{strip.right.map(item=><Tile key={item.captureId} item={item} side="right"/>)}</ol>
+          <ol className="roadmap-side" aria-label="Right side, from the start">{strip.right.map(item=>strip.collection?<CollectionTile key={item.captureId} item={item} side="right"/>:<Tile key={item.captureId} item={item} side="right"/>)}</ol>
         </div>
         <p className="roadmap-end">{road.startLabel} <small>start · 0 m</small></p>
       </div>}
