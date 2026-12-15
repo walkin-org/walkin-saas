@@ -82,7 +82,12 @@ jobs:
           set -euo pipefail
           # Start from what is running now so settings changed in AWS are kept. Only the image changes.
           current=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
-            --query 'services[0].taskDefinition' --output text)
+            --query 'services[0].deployments[?status==`PRIMARY`]|[0].taskDefinition' --output text)
+          # A canary service reports its task definition on the deployment, not on the service.
+          case "$current" in
+            arn:aws:ecs:*) ;;
+            *) echo "::error::Could not find the running task definition ($current)."; exit 1 ;;
+          esac
           aws ecs describe-task-definition --task-definition "$current" --query taskDefinition > current.json
           jq --arg image "$IMAGE" --arg name "$CONTAINER" '
             del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy,.deregisteredAt)
