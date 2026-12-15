@@ -1,3 +1,4 @@
+import {stripRoutes} from './strip/routes.js';
 import express from 'express';
 import { platformModel } from './model.js';
 import { adminRoutes } from './admin.js';
@@ -22,6 +23,7 @@ export function platformRoutes(db,access,perUser=(_req,_res,next)=>next()) {
     }
     next();
   });
+  if(!db.stripDisabled)stripRoutes(router,model,access,perUser,json);
   sharedCollectionRoute(router,model);
   router.use('/admin',access.authenticate,requirePermanentPassword,requireAdmin,perUser,json,access.auditMutations,adminRoutes(model));
   router.use('/collector',access.authenticate,requirePermanentPassword,(req,_res,next)=>{

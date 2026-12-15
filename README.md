@@ -2,6 +2,12 @@
 
 A Node.js 24 and Express backend with React dashboards for superadmins and data collectors. The React client lives in `client/` and calls the same JSON API available to other clients. One server serves both dashboards and owns authentication, authorization, validation, storage and invitation delivery.
 
+## Road surveys
+
+Follow the [private road strip walkthrough and deployment runbook](docs/18_Road_Strip_Pilot.md) for the offline collector, reviewer, worker and member road view. Start the private pilot with `npm run dev:pilot` on port 3100. Run `npm run test:strip` for the isolated browser test. The local server runs verification inline. Shared deployments opt in with `STRIP_WORKER` after applying migrations 007–014. For signed CloudFront delivery and SQS processing, see the [AWS cache and worker deployment](docs/19_AWS_Strip_Cache.md).
+
+Each approved road photo produces five masked WebP sizes. The [adaptive loading guide](docs/19_AWS_Strip_Cache.md#adaptive-image-delivery) covers image selection, mobile data use and the browser transfer test.
+
 ## Run locally
 
 To run without connecting to a PostgreSQL server:

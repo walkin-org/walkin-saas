@@ -1,0 +1,118 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Fargate processing service for Walkin private strips. Requires migration 013 and the cache stack.
+Parameters:
+  CacheStack:
+    Type: String
+  Cluster:
+    Type: String
+    Description: Existing staging ECS cluster name or ARN
+  ExecutionRoleArn:
+    Type: String
+    Description: Existing ECS execution role with ECR pull and log delivery permissions
+  Image:
+    Type: String
+    Description: Walkin Linux amd64 image URI pinned by digest
+    AllowedPattern: '.+@sha256:[a-f0-9]{64}'
+  DatabaseEndpoint:
+    Type: String
+    AllowedPattern: '[a-z0-9.-]+\.rds\.amazonaws\.com'
+  DbResourceId:
+    Type: String
+    AllowedPattern: '(cluster|db)-[A-Za-z0-9]+'
+  DbUser:
+    Type: String
+    AllowedPattern: '[a-z_][a-z0-9_]*'
+  DbName:
+    Type: String
+    AllowedPattern: '[a-z_][a-z0-9_]*'
+  Subnets:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets with service connectivity and outbound HTTPS
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Worker group permitted to reach Aurora on 5432
+  DesiredCount:
+    Type: Number
+    Default: 1
+    MinValue: 0
+    MaxValue: 10
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - Fn::ImportValue: !Sub '${CacheStack}-WorkerPolicyArn'
+      Policies:
+        - PolicyName: ConnectToWriter
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: rds-db:connect
+                Resource: !Sub 'arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${DbResourceId}/${DbUser}'
+  Task:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '512'
+      Memory: '2048'
+      RuntimePlatform: {OperatingSystemFamily: LINUX, CpuArchitecture: X86_64}
+      ExecutionRoleArn: !Ref ExecutionRoleArn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: verification
+          Essential: true
+          Image: !Ref Image
+          Command: [node, platform/strip/run-worker.js]
+          StopTimeout: 90
+          Environment:
+            - {Name: NODE_ENV, Value: production}
+            - {Name: DB_AUTO_MIGRATE, Value: 'false'}
+            - {Name: DATABASE_IAM_AUTH, Value: 'true'}
+            - {Name: AWS_REGION, Value: !Ref 'AWS::Region'}
+            - {Name: STRIP_WORKER, Value: external}
+            - Name: DATABASE_URL
+              Value: !Sub 'postgresql://${DbUser}@${DatabaseEndpoint}:5432/${DbName}?sslmode=verify-full'
+            - Name: STRIP_DISTRIBUTION_ID
+              Value:
+                Fn::ImportValue: !Sub '${CacheStack}-DistributionId'
+            - Name: CAPTURE_BUCKET
+              Value:
+                Fn::ImportValue: !Sub '${CacheStack}-CaptureBucket'
+            - Name: STRIP_QUEUE_URL
+              Value:
+                Fn::ImportValue: !Sub '${CacheStack}-QueueUrl'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-region: !Ref AWS::Region
+              awslogs-group: !Ref Logs
+              awslogs-stream-prefix: worker
+  Service:
+    Type: AWS::ECS::Service
+    Properties:
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      TaskDefinition: !Ref Task
+      DesiredCount: !Ref DesiredCount
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker: {Enable: true, Rollback: true}
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: !Ref Subnets
+          SecurityGroups: [!Ref SecurityGroup]
+Outputs:
+  ServiceName: {Value: !GetAtt Service.Name}
+  TaskLogs: {Value: !Ref Logs}

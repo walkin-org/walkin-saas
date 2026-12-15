@@ -1,3 +1,7 @@
+import {stripCache} from './platform/strip/cache.js';
+import {startWorker} from './platform/strip/worker.js';
+import {captureStore} from './platform/strip/storage.js';
+import {stripMemory} from './platform/strip/memory.js';
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { openCatalog } from './models/catalog.js';
@@ -26,6 +30,14 @@ function trustProxy(value = '') {
 }
 const proxies = trustProxy(env.TRUST_PROXY);
 const catalog = await openCatalog();
+// Unconfigured legacy deployments should never write surveys to ephemeral container storage.
+catalog.stripDisabled = env.DATABASE_MODE !== 'local' && !env.STRIP_WORKER;
+if (!catalog.stripDisabled) {
+  catalog.captureStore = captureStore();
+  catalog.stripCache = stripCache(catalog.captureStore);
+  catalog.stripMemory = stripMemory();
+  if (env.STRIP_WORKER !== 'external') startWorker(catalog, catalog.captureStore);
+}
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', proxies);

@@ -1,8 +1,10 @@
+import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 
 export async function connectLocalDatabase() {
   const directory = resolve(process.env.LOCAL_DATABASE_DIR || 'data/local-postgres');
+  await mkdir(directory, {recursive:true, mode:0o700});
   const engine = new PGlite(directory);
   await engine.waitReady;
   // Serialize complete transactions as well as individual queries: PGlite has one connection.

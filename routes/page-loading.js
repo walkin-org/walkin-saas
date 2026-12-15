@@ -13,6 +13,9 @@ function list(rows,columns) {
 
 function preview(page) {
   switch (page.icon) {
+    case 'surveys':
+    case 'map':
+    case 'walks': return list(4,3);
     case 'overview':
       return '<div class="metrics">'+['API requests','Mean response','95th percentile','Server errors'].map(label =>
         '<div><small>'+label+'</small><span class="placeholder metric-placeholder"></span></div>').join('')+
@@ -32,6 +35,8 @@ export async function registerPages(app) {
     const html = template.replace('<!-- initial page -->',markup).replace('<title>Walkin Studio','<title>'+title+' · Walkin Studio');
     app.get(paths,(_req,res) => res.type('html').send(html));
   }
+  const mode=['members','public'].includes(process.env.STRIP_ACCESS)?process.env.STRIP_ACCESS:'admin';
+  register('/strip/:id','Road strip','<main class="survey street" data-strip="'+mode+'">Loading road…</main>');
   const status = title => '<span role="status" class="sr-only">Loading '+title+'</span>';
   register(['/','/index.html'],'Sign in','<header class="loginbar">'+brand+'</header><main class="login"><section><h1>Sign in</h1>'+status('sign in')+'<div aria-hidden="true">'+fields(['Email address','Password'])+'</div></section></main>');
   for (const [role,links] of Object.entries(pages)) {

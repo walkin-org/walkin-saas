@@ -49,7 +49,7 @@ export function discoveryRoutes(router, model) {
   route('get','/markets/:id/map','Paginated shop anchors and roads for a published market',async (req,res) => {
     const marketId = uuid(req.params.id), page = pagination(req.query);
     await model.visible('market',marketId);
-    const roads = await model.run('SELECT id,name,location,latitude,longitude,market_id FROM walkin.roads WHERE market_id=$1 ORDER BY id LIMIT $2 OFFSET $3',[marketId,page.limit+1,page.offset]);
+    const roads = await model.run('SELECT id,name,location,latitude,longitude,market_id,strip_version,start_label,end_label,length_m FROM walkin.roads WHERE market_id=$1 ORDER BY id LIMIT $2 OFFSET $3',[marketId,page.limit+1,page.offset]);
     const shops = await model.run(`SELECT s.id,s.name,s.road_id,s.shop_no,s.order_in_map,s.latitude,s.longitude,s.cover_image_key FROM walkin.shops s JOIN walkin.roads r ON r.id=s.road_id WHERE r.market_id=$1 AND ${visibleShop} ORDER BY s.id LIMIT $2 OFFSET $3`,[marketId,page.limit+1,page.offset]);
     const hasMore = roads.length>page.limit || shops.length>page.limit;
     res.json({data:{roads:roads.slice(0,page.limit).map(serialize),shops:shops.slice(0,page.limit).map(serialize)},page:{...page,hasMore,nextOffset:hasMore?page.offset+page.limit:null}});

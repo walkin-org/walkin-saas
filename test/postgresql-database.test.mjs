@@ -12,6 +12,8 @@ const options = { skip: !hasTestEngine && 'Set WALKIN_TEST_DATABASE_URL to a loc
 const revisions = [
   '001_core.sql', '002_validation_errors.sql', '003_discovery_and_street_view.sql',
   '004_shopping_and_saved.sql', '005_profiles_and_engagement.sql', '006_summary_cache.sql',
+  '007_road_geometry.sql', '008_road_surveys.sql', '009_capture_attempts.sql',
+  '010_image_review.sql', '011_strip_publication.sql', '012_strip_reports.sql', '013_strip_cache.sql', '014_adaptive_images.sql',
 ];
 
 async function insert(client, table, fields) {
@@ -24,13 +26,13 @@ async function insert(client, table, fields) {
   return row;
 }
 
-test('PostgreSQL migration runner installs all six migrations and replays safely', options, async t => {
+test('PostgreSQL migration runner installs all migrations and replays safely', options, async t => {
   const client = await openTestEngine(t);
   await client.query('CREATE TABLE public.users (legacy_id text)');
   assert.deepEqual(await migratePostgres(client), revisions);
   assert.deepEqual(await migratePostgres(client), []);
   const { rows: [tables] } = await client.query("SELECT count(*)::integer FROM pg_tables WHERE schemaname='walkin' AND tablename <> '_walkin_migrations'");
-  assert.equal(tables.count, 25);
+  assert.equal(tables.count, 40);
   const { rows: [legacy] } = await client.query("SELECT count(*)::integer FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='legacy_id'");
   assert.equal(legacy.count, 1);
 

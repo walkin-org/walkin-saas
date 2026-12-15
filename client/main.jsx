@@ -1,3 +1,7 @@
+import {RoadStrip} from './RoadStrip.jsx';
+import {FieldWalk} from './FieldWalk.jsx';
+import {Surveys} from './Surveys.jsx';
+import {RoadMap} from './RoadMap.jsx';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from './api.js';
@@ -105,13 +109,15 @@ function App({initialUser,destination}) {
     catch (e) {setIssue(e.message);}
   }
   if (user && !user.temporary) return <Shell user={user} links={links} page={page} logout={logout} changePassword={() => setChanging(true)}>
-    {issue && <p role="alert">{issue}</p>}{changing && <PasswordChange close={() => setChanging(false)}/>}{user.role === 'admin' ? <Admin tab={page.label}/> : <Catalog mode={page.path === '/collector/new' ? 'create' : 'list'}/>}</Shell>;
+    {issue && <p role="alert">{issue}</p>}{changing && <PasswordChange close={() => setChanging(false)}/>}{page.path==='/collector/walks'?<FieldWalk user={user}/>:page.path==='/admin/surveys'?<Surveys/>:page.path==='/admin/road-map'?<RoadMap/>:user.role === 'admin' ? <Admin tab={page.label}/> : <Catalog mode={page.path === '/collector/new' ? 'create' : 'list'}/>}</Shell>;
   return <><header className="loginbar"><Brand/>{user && <button onClick={logout}>Sign out</button>}</header>
     <Login key={user?.email || 'login'} temporary={user?.temporary} onLogin={u => {setIssue('');setUser(u);}}/></>;
 }
 async function start() {
   const root = createRoot(document.getElementById('root'));
   const destination = location.pathname.replace(/\/$|\.html$/g,'');
+  const strip=destination.match(/^\/strip\/([a-f0-9-]{36})$/i);
+  if(strip)return root.render(<RoadStrip id={strip[1]} mode={document.querySelector('[data-strip]')?.dataset.strip}/>);
   let user = null;
   try {
     user = await api('me');

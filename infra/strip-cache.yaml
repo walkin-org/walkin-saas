@@ -1,0 +1,225 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private Walkin survey storage, signed delivery, processing queues and scoped task policies.
+Parameters:
+  StudioOrigin:
+    Type: String
+    AllowedPattern: 'https://[a-z0-9.-]+'
+    Description: Exact HTTPS studio origin without trailing slash
+  ViewerPublicKey:
+    Type: String
+    Description: RSA 2048 public key in PEM format, including line breaks
+    AllowedPattern: '(?s)-----BEGIN PUBLIC KEY-----.*-----END PUBLIC KEY-----\s*'
+Resources:
+  Media:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!Ref StudioOrigin]
+            AllowedMethods: [PUT]
+            AllowedHeaders: [content-type, if-none-match, x-amz-checksum-sha256]
+            MaxAge: 300
+  OriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Ref Media
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  ViewerKey:
+    Type: AWS::CloudFront::PublicKey
+    Properties:
+      PublicKeyConfig:
+        CallerReference: !Ref Media
+        Name: !Ref Media
+        EncodedKey: !Ref ViewerPublicKey
+  Readers:
+    Type: AWS::CloudFront::KeyGroup
+    Properties:
+      KeyGroupConfig:
+        Name: !Ref Media
+        Items: [!Ref ViewerKey]
+  ObjectPolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: !Ref Media
+        MinTTL: 0
+        DefaultTTL: 3600
+        MaxTTL: 86400
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: false
+          EnableAcceptEncodingBrotli: false
+          CookiesConfig: {CookieBehavior: none}
+          HeadersConfig: {HeaderBehavior: none}
+          QueryStringsConfig: {QueryStringBehavior: none}
+  Delivery:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        Origins:
+          - Id: private-media
+            DomainName: !GetAtt Media.RegionalDomainName
+            OriginAccessControlId: !Ref OriginAccess
+            S3OriginConfig: {OriginAccessIdentity: ''}
+        DefaultCacheBehavior:
+          TargetOriginId: private-media
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD]
+          CachedMethods: [GET, HEAD]
+          CachePolicyId: !Ref ObjectPolicy
+          TrustedKeyGroups: [!Ref Readers]
+        CustomErrorResponses:
+          - {ErrorCode: 403, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 404, ErrorCachingMinTTL: 0}
+  MediaPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Media
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireTLS
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt Media.Arn
+              - !Sub '${Media.Arn}/*'
+            Condition:
+              Bool: {'aws:SecureTransport': 'false'}
+          - Sid: CloudFrontReadProcessedOnly
+            Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource:
+              - !Sub '${Media.Arn}/derivatives/*'
+              - !Sub '${Media.Arn}/strips/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Delivery}'
+  FailedMessages:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+  Verify:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 180
+      ReceiveMessageWaitTimeSeconds: 5
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt FailedMessages.Arn
+        maxReceiveCount: 3
+  QueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref Verify, !Ref FailedMessages]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 'sqs:*'
+            Resource: [!GetAtt Verify.Arn, !GetAtt FailedMessages.Arn]
+            Condition:
+              Bool: {'aws:SecureTransport': 'false'}
+  FailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Inspect malformed or repeatedly failed verification deliveries
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt FailedMessages.QueueName}]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 0
+      TreatMissingData: notBreaching
+  BacklogAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Verification backlog older than five minutes
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions: [{Name: QueueName, Value: !GetAtt Verify.QueueName}]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 300
+      TreatMissingData: notBreaching
+  ApiPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: [s3:GetObject, s3:PutObject]
+            Resource:
+              - !Sub '${Media.Arn}/captures/*'
+              - !Sub '${Media.Arn}/derivatives/*'
+          - Effect: Allow
+            Action: s3:DeleteObject
+            Resource: !Sub '${Media.Arn}/derivatives/*'
+  WorkerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub '${Media.Arn}/captures/*'
+          - Effect: Allow
+            Action: s3:DeleteObject
+            Resource: !Sub '${Media.Arn}/derivatives/*'
+          - Effect: Allow
+            Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+            Resource: !Sub '${Media.Arn}/strips/*'
+          - Effect: Allow
+            Action: [sqs:SendMessage, sqs:ReceiveMessage, sqs:DeleteMessage]
+            Resource: !GetAtt Verify.Arn
+          - Effect: Allow
+            Action: cloudfront:CreateInvalidation
+            Resource: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Delivery}'
+Outputs:
+  CaptureBucket:
+    Value: !Ref Media
+    Export:
+      Name: !Sub '${AWS::StackName}-CaptureBucket'
+  DistributionId:
+    Value: !Ref Delivery
+    Export:
+      Name: !Sub '${AWS::StackName}-DistributionId'
+  CdnDomain: {Value: !GetAtt Delivery.DomainName}
+  KeyId: {Value: !Ref ViewerKey}
+  QueueUrl:
+    Value: !Ref Verify
+    Export:
+      Name: !Sub '${AWS::StackName}-QueueUrl'
+  DeadLetterUrl: {Value: !Ref FailedMessages}
+  ApiPolicyArn: {Value: !Ref ApiPolicy}
+  WorkerPolicyArn:
+    Value: !Ref WorkerPolicy
+    Export:
+      Name: !Sub '${AWS::StackName}-WorkerPolicyArn'

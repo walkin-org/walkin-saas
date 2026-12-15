@@ -48,6 +48,12 @@ export async function apiRoutes(catalog, report) {
   mobile.get('/me',access.me);
   mobile.post('/password',json,access.mobilePassword);
   mobile.post('/logout',access.mobileLogout);
+  // Strict pilot deployments must not serve the older, unreviewed feed alongside a strip.
+  if (process.env.STRIP_ONLY === 'true' || ['members','public'].includes(process.env.STRIP_ACCESS)) {
+    const retired = (_req,res) => res.status(410).json({error:'Use the reviewed road strip.'});
+    mobile.use('/storefronts',retired);
+    mobile.get('/roads/:roadId/map',retired);
+  }
   mobile.get('/storefronts',feed.list);
   mobile.get('/storefronts/:id',feed.detail);
   mobile.get('/storefronts/:id/photo',storefront.photo);
