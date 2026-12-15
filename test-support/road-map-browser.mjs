@@ -121,6 +121,13 @@ try{
   assert.deepEqual(await page.locator('.roadmap-tile').evaluateAll(list=>list.map(el=>el.querySelector('.roadmap-name').textContent.trim()+' '+el.querySelector('.roadmap-distance').textContent)),
     ['L1 Old Book Stall 12 m','L2 Corner Bakery 55 m','R1 Key Maker 20 m']);
   assert.equal(await page.getByText('No photo').count(),1);
+  // The whole photo is shown: the picture keeps its own proportions and fills the tile exactly.
+  const shape=await page.locator('.roadmap-tile.whole img').first().evaluate(async img=>{
+    await img.decode();
+    const box=img.getBoundingClientRect(),tile=img.parentElement.getBoundingClientRect();
+    return {drawn:box.width/box.height,natural:img.naturalWidth/img.naturalHeight,fills:Math.abs(tile.height-box.height)<1&&Math.abs(tile.width-box.width)<1};
+  });
+  assert.ok(Math.abs(shape.drawn-shape.natural)<0.02&&shape.fills,'Collection photos must not be cropped');
   await page.screenshot({path:'.tmp/ui/road-map-collection.png',fullPage:true});
   assert.deepEqual(errors.filter(e=>!e.includes('404')),[]);
   console.log('Road map preview passed: 12 tiles, '+stripRequests.length+' strip requests, '+photos.length+' image requests.');

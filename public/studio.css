@@ -361,6 +361,9 @@ label .field-hint { margin: 7px 0 0; }
 .roadmap-tile { position: relative; display: block; width: 100%; aspect-ratio: 4/5; padding: 0; border: none; border-radius: 0; background: #d5d5d1; overflow: hidden; cursor: zoom-in; text-align: left; font: inherit; }
 .survey .roadmap-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .roadmap-tile img[data-size=placeholder] { filter: blur(6px); transform: scale(1.08); }
+/* Image collection photos keep their own shape, so nothing is cropped. */
+.roadmap-tile.whole { aspect-ratio: auto; min-height: 72px; cursor: pointer; }
+.survey .roadmap-tile.whole img { position: static; height: auto; object-fit: contain; }
 .roadmap-tile:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
 .roadmap-missing { position: absolute; inset: 0; display: grid; place-items: center; color: #555; font-size: .85rem; }
 .roadmap-distance { position: absolute; top: 8px; background: white; color: #17171c; border-radius: 999px; padding: 3px 11px; font-weight: 650; font-size: .82rem; box-shadow: 0 1px 4px #0003; }

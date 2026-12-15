@@ -49,7 +49,7 @@ function CollectionTile({item,side}){
     <span className="roadmap-name"><b>{item.label}</b> {item.name}</span>
   </>;
   return <li>{item.photo&&!failed?
-    <a className="roadmap-tile" data-side={side} data-capture={item.captureId} href={item.photo} target="_blank" rel="noreferrer"
+    <a className="roadmap-tile whole" data-side={side} data-capture={item.captureId} href={item.photo} target="_blank" rel="noreferrer"
       aria-label={'Open photo of '+item.label+' '+item.name}>{inside}</a>:
     <div className="roadmap-tile" data-side={side} data-capture={item.captureId}>{inside}</div>}</li>;
 }
