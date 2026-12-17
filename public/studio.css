@@ -518,3 +518,20 @@ label .field-hint { margin: 7px 0 0; }
 @media(max-width:1100px) { .schema-workspace { grid-template-columns:190px minmax(0,1fr); } .schema-workspace.sidebar-collapsed { grid-template-columns:54px minmax(0,1fr); } .schema-inspector { position:static; grid-column:2; max-height:none; } .schema-canvas-scroll { max-height:65vh; } }
 @media(max-width:760px) { .schema-workspace,.schema-workspace.sidebar-collapsed { grid-template-columns:1fr; } .schema-inspector { grid-column:auto; } .schema-table-list { position:static; max-height:180px; } .schema-table-list > button { display:inline-flex; width:auto; max-width:220px; vertical-align:top; } .schema-workspace.sidebar-collapsed .schema-table-list { width:54px; justify-self:start; } .schema-workspace.sidebar-collapsed .schema-table-list > button { display:grid; width:100%; max-width:none; } .schema-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .schema-metrics > div:nth-child(3) { border-left:0; border-top:1px solid var(--border); } .schema-metrics > div:nth-child(4) { border-top:1px solid var(--border); } .schema-toolbar { align-items:stretch; flex-direction:column; } .schema-search { width:100%; } .schema-filters { justify-content:space-between; flex-wrap:wrap; } .schema-canvas-scroll { min-height:420px; max-height:58vh; } .schema-legend { display:none; } }
 @media(max-width:760px) { .schema-loading { grid-template-columns:1fr; } .schema-loading > section:last-child { display:none; } .schema-loading-canvas { grid-template-columns:repeat(2,minmax(130px,1fr)); } }
+
+/* Sidebar: the brand and account stay in place and only the links scroll, so a short
+   window never shows a scrollbar down the whole sidebar or hides the sign-out button. */
+.sidebar { overflow: hidden; }
+.sidebar .brand, .workspace-label, .sidebar-note, .account { flex: none; }
+.sidebar nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #cfd6d1 transparent; align-content: start; }
+.account small { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.account { align-items: start; }
+.account .avatar, .account .signout { margin-top: 2px; }
+@media (max-height: 820px) {
+  .sidebar-note { display: none; }
+  .account { margin-top: auto; padding: 14px 0; }
+  .workspace-label { padding: 14px 12px 8px; }
+  .sidebar .brand { height: 64px; }
+  .sidebar nav { gap: 2px; }
+  .sidebar nav a { min-height: 40px; padding: 8px 12px; }
+}

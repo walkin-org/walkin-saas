@@ -12,6 +12,9 @@ const paths = {
   logs: 'M5 3h14v18H5z M8 7h8 M8 12h8 M8 17h5',
   logout: 'M9 4H4v16h5 M10 12h11 M17 8l4 4-4 4',
   chevron: 'M9 5l7 7-7 7',
+  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z M9 4v14 M15 6v14',
+  chart: 'M3 20h18 M6 20v-8 M11 20V5 M16 20v-11',
+  database: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6 M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
 };
 export function Icon({name, ...props}) {
   return <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d={paths[name] || paths.image}/></svg>;

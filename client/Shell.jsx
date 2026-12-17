@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon.jsx';
 
-const icons = {database:'grid',map:'grid',walks:'pin',surveys:'pin',overview:'grid',logs:'logs',team:'team',store:'image',add:'plus'};
+const icons = {database:'database',map:'map',walks:'pin',surveys:'pin',overview:'chart',logs:'logs',team:'team',store:'image',add:'plus'};
 const labels = {database:'Database',map:'Road map',walks:'Field walks',surveys:'Road surveys',store:'Image collection',add:'New capture',overview:'Overview',logs:'Request log',team:'Collectors'};
 export function Brand() {
   return <strong className="brand"><span className="brandmark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 6v12h5v-8h4v8h5V6" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round"/></svg></span>walkin<span className="brand-suffix">studio</span></strong>;

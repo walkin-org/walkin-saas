@@ -34,5 +34,10 @@ test('database map lists tables, keys, links and counts without exposing any row
   assert.ok(map.totals.tables>30);
   assert.ok(map.tables.every(item=>['public','walkin'].includes(item.schema)));
   // Only structure fields are returned for a column.
-  assert.deepEqual(Object.keys(variants.columns[0]).sort(),['name','nullable','primary','references','type']);
+  const allowed=['name','nullable','primary','referenceColumn','references','type'];
+  for(const item of map.tables)for(const column of item.columns)
+    assert.deepEqual(Object.keys(column).filter(key=>!allowed.includes(key)),[],item.id+'.'+column.name);
+  // A foreign key names the column it points at, which is structure, not data.
+  assert.equal(variants.columns.find(column=>column.name==='capture_id').referenceColumn,'id');
+  assert.deepEqual(variants.references.find(link=>link.table==='walkin.captures').targetColumns,['id']);
 });
