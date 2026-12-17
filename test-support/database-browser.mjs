@@ -39,26 +39,27 @@ try{
 
   await page.goto(base+'/admin/database');
   await page.getByRole('heading',{name:'Database',level:1}).waitFor();
-  await page.locator('.schema-node').first().waitFor();
-  const total=await page.locator('.schema-node').count();
+  // The page opens as a plain list: one row per table.
+  const listed=page.locator('.db-list .db-name');
+  await listed.first().waitFor();
+  const total=await listed.count();
   assert.ok(total>30);
-  assert.equal(await page.getByRole('navigation',{name:'Tables'}).getByRole('button').count(),total);
+  assert.equal(await page.locator('.schema-node').count(),0);
+  assert.equal(await page.locator('.schema-inspector').count(),0,'No details panel until a table is chosen');
   assert.ok(await page.getByRole('link',{name:'Database'}).count()>=1,'Database is in the admin navigation');
-  // Relationship lines are drawn between the cards once they are measured.
-  await page.locator('.schema-edge').first().waitFor({state:'attached'});
-  assert.ok(await page.locator('.schema-edge').count()>20);
   await page.screenshot({path:'.tmp/ui/database-overview.png'});
 
   // Search narrows by table or column name.
-  const search=page.getByPlaceholder('Search tables or columns');
+  const search=page.getByRole('searchbox',{name:'Search tables or columns'});
   await search.fill('image_variants');
-  assert.equal(await page.locator('.schema-node').count(),1);
-  await page.locator('.schema-node').click();
+  assert.equal(await listed.count(),1);
+  await page.getByRole('button',{name:'walkin.image_variants',exact:true}).click();
   const detail=page.getByRole('complementary',{name:'Details for walkin.image_variants'});
   await detail.waitFor();
   assert.ok(page.url().endsWith('?table=walkin.image_variants'));
   assert.equal(await detail.locator('.schema-column').count(),7);
   assert.equal(await detail.locator('.schema-column-icon',{hasText:'◆'}).count(),2);
+  await search.fill('');
   await page.screenshot({path:'.tmp/ui/database-table.png'});
 
   // Following a link opens the table it points at, which lists the way back.
@@ -66,20 +67,27 @@ try{
   const captures=page.getByRole('complementary',{name:'Details for walkin.captures'});
   await captures.waitFor();
   assert.ok(await captures.locator('.schema-relation',{hasText:'walkin.image_variants'}).count()>=1);
+  await captures.getByRole('button',{name:'Close table details'}).click();
+  assert.equal(await page.locator('.schema-inspector').count(),0);
 
-  await search.fill('');
   await page.getByRole('combobox',{name:'Schema'}).selectOption('public');
-  assert.ok(await page.locator('.schema-node').count()<total);
-  assert.deepEqual(await page.locator('.schema-group-title b').allTextContents(),['public']);
+  assert.ok(await listed.count()<total);
+  assert.deepEqual((await page.locator('.db-schema th').allTextContents()).map(text=>text.split(' ')[0]),['public']);
   await page.getByRole('combobox',{name:'Schema'}).selectOption('all');
   await page.getByRole('checkbox',{name:'Hide empty'}).check();
-  const filled=await page.locator('.schema-node').count();
+  const filled=await listed.count();
   assert.ok(filled>0&&filled<total);
-  // The table list can be folded away to give the diagram more room.
-  await page.getByRole('button',{name:'Hide tables'}).click();
-  await page.getByRole('button',{name:'Show tables'}).waitFor();
+  await page.getByRole('checkbox',{name:'Hide empty'}).uncheck();
+
+  // The relationship diagram is still there, one click away.
+  await page.getByRole('button',{name:'Diagram',exact:true}).click();
+  await page.locator('.schema-node').first().waitFor();
+  assert.equal(await page.locator('.schema-node').count(),total);
+  await page.locator('.schema-edge').first().waitFor({state:'attached'});
+  assert.ok(await page.locator('.schema-edge').count()>20);
+  await page.screenshot({path:'.tmp/ui/database-diagram.png'});
   assert.deepEqual(errors.filter(e=>!e.includes('404')),[]);
-  console.log('Database page passed: '+total+' tables shown, diagram lines, search, schema filter, table detail and links.');
+  console.log('Database page passed: '+total+' tables listed, search, filters, table details, links and diagram view.');
 }finally{
   await browser?.close();
   server.close();

@@ -95,11 +95,29 @@ function SchemaCanvas({tables,selected,select,schema}){
   </div>;
 }
 
+// The page opens as a plain list of tables. The relationship diagram is one click away.
+function TableList({tables,selected,open}){
+  const groups=useMemo(()=>{
+    const result=new Map();
+    for(const table of tables){if(!result.has(table.schema))result.set(table.schema,[]);result.get(table.schema).push(table);}
+    for(const list of result.values())list.sort((a,b)=>a.name.localeCompare(b.name));
+    return [...result].sort(([a],[b])=>a.localeCompare(b));
+  },[tables]);
+  if(!groups.length)return <p className="muted db-none">No tables match.</p>;
+  return <table className="db-list"><thead><tr><th scope="col">Table</th><th scope="col">Columns</th><th scope="col">Links</th><th scope="col">Rows</th><th scope="col">Size</th></tr></thead>
+    {groups.map(([name,list])=><tbody key={name}><tr className="db-schema"><th scope="rowgroup" colSpan="5">{name} <small>{list.length}</small></th></tr>
+      {list.map(table=><tr key={table.id} className={selected===table.id?'active':''} aria-selected={selected===table.id} onClick={()=>open(table.id)}>
+        <th scope="row"><button className="db-name" aria-label={table.id} onClick={event=>{event.stopPropagation();open(table.id);}}>{table.name}</button></th>
+        <td>{table.columns.length}</td><td>{table.references.length+table.referencedBy.length||'–'}</td><td>{rows(table)}</td><td>{size(table.bytes)}</td>
+      </tr>)}</tbody>)}
+  </table>;
+}
+
 export function Database(){
   const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
   const [selected,select]=useState(()=>new URLSearchParams(location.search).get('table')||'');
   const [query,setQuery]=useState(''),[schema,setSchema]=useState('all'),[hideEmpty,setHideEmpty]=useState(false);
-  const [sidebarCollapsed,setSidebarCollapsed]=useState(false);
+  const [view,setView]=useState('list');
   function load(){setLoading(true);setError('');api('admin/database').then(result=>{setData(result);if(selected&&!result.tables.some(table=>table.id===selected))select('');}).catch(e=>setError(e.message)).finally(()=>setLoading(false));}
   useEffect(()=>{load();},[]);
   function open(id){select(id);history.replaceState(null,'',id?'?table='+encodeURIComponent(id):location.pathname);}
@@ -107,28 +125,24 @@ export function Database(){
   const visible=useMemo(()=>data?data.tables.filter(table=>(schema==='all'||table.schema===schema)&&(!hideEmpty||table.rows>0)&&
     (table.id+' '+table.columns.map(column=>column.name).join(' ')).toLowerCase().includes(query.trim().toLowerCase())):[],[data,schema,hideEmpty,query]);
   const current=data?.tables.find(table=>table.id===selected);
-  return <section className="dbmap">
-    <div className="pagehead"><div><h1>Database</h1><p className="muted">{data?'Schema map · refreshed '+new Date(data.generatedAt).toLocaleTimeString()+'. Row contents are never shown.':'Reading database structure…'}</p></div>
-      <button className="secondary" disabled={loading} onClick={load}>{loading?'Refreshing…':'Refresh schema'}</button></div>
+  const totals=data?.totals;
+  return <section className="dbmap db-min">
+    <div className="db-head"><div><h1>Database</h1>
+      <p className="muted">{data?totals.tables.toLocaleString()+' tables · '+totals.rows.toLocaleString()+' rows · '+totals.relationships.toLocaleString()+' relationships · '+size(totals.bytes):'Reading database structure…'}</p></div>
+      <button className="text-button" disabled={loading} onClick={load}>{loading?'Refreshing…':'Refresh'}</button></div>
     {error&&<p className="notice error" role="alert">{error}</p>}
     {data&&<>
-      <div className="schema-metrics">{[['Tables',data.totals.tables.toLocaleString()],['Rows',data.totals.rows.toLocaleString()],['Relationships',data.totals.relationships.toLocaleString()],['Database size',size(data.totals.bytes)]].map(([label,value])=><div key={label}><small>{label}</small><b>{value}</b></div>)}</div>
-      <div className="schema-toolbar">
-        <label className="schema-search"><span aria-hidden="true">⌕</span><input type="search" value={query} placeholder="Search tables or columns" onChange={event=>setQuery(event.target.value)}/>{query&&<button className="quiet" onClick={()=>setQuery('')} aria-label="Clear search">×</button>}</label>
-        <div className="schema-filters"><button className="secondary schema-sidebar-toggle" aria-expanded={!sidebarCollapsed} aria-controls="schema-table-sidebar" onClick={()=>setSidebarCollapsed(value=>!value)}><span aria-hidden="true">{sidebarCollapsed?'☰':'‹'}</span>{sidebarCollapsed?'Show tables':'Hide tables'}</button>
-          <label>Schema<select value={schema} onChange={event=>setSchema(event.target.value)}><option value="all">All schemas</option>{schemas.map(name=><option key={name}>{name}</option>)}</select></label>
-          <label className="schema-empty-toggle"><input type="checkbox" checked={hideEmpty} onChange={event=>setHideEmpty(event.target.checked)}/> Hide empty</label></div>
+      <div className="db-bar">
+        <input type="search" aria-label="Search tables or columns" value={query} placeholder="Search tables or columns" onChange={event=>setQuery(event.target.value)}/>
+        <select aria-label="Schema" value={schema} onChange={event=>setSchema(event.target.value)}><option value="all">All schemas</option>{schemas.map(name=><option key={name}>{name}</option>)}</select>
+        <label><input type="checkbox" checked={hideEmpty} onChange={event=>setHideEmpty(event.target.checked)}/> Hide empty</label>
+        <div className="db-views" role="group" aria-label="View">{[['list','List'],['diagram','Diagram']].map(([name,label])=><button key={name} type="button" aria-pressed={view===name} onClick={()=>setView(name)}>{label}</button>)}</div>
       </div>
-      <div className={'schema-workspace'+(sidebarCollapsed?' sidebar-collapsed':'')}>
-        <nav id="schema-table-sidebar" className="schema-table-list" aria-label="Tables"><div className="schema-list-heading"><span>TABLES</span><small>{visible.length}</small></div>
-          {visible.map(table=><button key={table.id} title={table.id} aria-label={table.id} className={selected===table.id?'active':''} onClick={()=>open(table.id)}><span aria-hidden="true">▦</span><span><b>{table.name}</b><small>{table.schema}</small></span><small>{rows(table)}</small></button>)}
-          {!visible.length&&<p className="muted">No matching tables.</p>}
-        </nav>
-        <main className="schema-main"><div className="schema-canvas-heading"><div><b>Schema diagram</b><small>{visible.length} tables · select a card for details</small></div><div className="schema-legend"><span><i className="legend-pk"/>Primary key</span><span><i className="legend-fk"/>Foreign key</span></div></div>
-          <SchemaCanvas tables={visible} selected={selected} select={open} schema={schema}/>
-        </main>
-        <Inspector table={current} open={open}/>
+      <div className={'db-body'+(current?'':' solo')}>
+        {view==='list'?<TableList tables={visible} selected={selected} open={open}/>:<SchemaCanvas tables={visible} selected={selected} select={open} schema={schema}/>}
+        {current&&<Inspector table={current} open={open}/>}
       </div>
+      <p className="muted db-foot">Structure only. Row contents are never shown. Read {new Date(data.generatedAt).toLocaleTimeString()}.</p>
     </>}
   </section>;
 }

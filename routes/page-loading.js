@@ -13,7 +13,7 @@ function list(rows,columns) {
 
 function preview(page) {
   switch (page.icon) {
-    case 'database': return '<div class="schema-loading-metrics">'+Array.from({length:4},()=>'<div class="placeholder"></div>').join('')+'</div><div class="schema-loading"><section><h2>Tables</h2>'+list(7,2)+'</section><div class="schema-loading-canvas">'+Array.from({length:8},()=>'<div class="schema-loading-node">'+fields(['table_name','id · uuid','created_at · timestamp'])+'</div>').join('')+'</div><section><h2>Columns</h2>'+list(5,2)+'</section></div>';
+    case 'database': return list(8,3);
     case 'surveys':
     case 'map':
     case 'walks': return list(4,3);
