@@ -17,7 +17,9 @@ export async function databaseMap(db) {
     WHERE a.attnum>0 AND NOT a.attisdropped AND c.relkind IN ('r','p') AND n.nspname=ANY($1) ORDER BY a.attrelid,a.attnum`,[schemas]);
   const keys = await db.run(`SELECT k.conrelid::text AS oid,k.contype AS kind,k.confrelid::text AS target,
       ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY AS u(num,pos)
-        JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=u.num ORDER BY u.pos) AS columns
+        JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=u.num ORDER BY u.pos) AS columns,
+      ARRAY(SELECT a.attname::text FROM unnest(k.confkey) WITH ORDINALITY AS u(num,pos)
+        JOIN pg_attribute a ON a.attrelid=k.confrelid AND a.attnum=u.num ORDER BY u.pos) AS target_columns
     FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE k.contype IN ('p','f') AND n.nspname=ANY($1)`,[schemas]);
   const byOid = new Map(tables.map(table => [table.oid,{
@@ -28,16 +30,19 @@ export async function databaseMap(db) {
   for (const key of keys) {
     const table = byOid.get(key.oid);
     if (!table) continue;
-    for (const name of key.columns) {
+    for (const [index,name] of key.columns.entries()) {
       const column = table.columns.find(item => item.name===name);
       if (!column) continue;
       if (key.kind==='p') column.primary = true;
-      else if (byOid.has(key.target)) column.references = byOid.get(key.target).id;
+      else if (byOid.has(key.target)) {
+        column.references = byOid.get(key.target).id;
+        column.referenceColumn = key.target_columns[index];
+      }
     }
     const target = key.kind==='f' && byOid.get(key.target);
     if (target) {
-      table.references.push({table:target.id,columns:key.columns});
-      target.referencedBy.push({table:table.id,columns:key.columns});
+      table.references.push({table:target.id,columns:key.columns,targetColumns:key.target_columns});
+      target.referencedBy.push({table:table.id,columns:key.columns,targetColumns:key.target_columns});
     }
   }
   // Counting stops at a ceiling so this page stays cheap however large a table grows.
