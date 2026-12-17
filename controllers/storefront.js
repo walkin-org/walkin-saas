@@ -80,6 +80,17 @@ export function storefrontController(catalog, photos = storefrontPhotos()) {
       await catalog.run('UPDATE storefronts SET archived=1 WHERE id=$1',[req.params.id]);
       res.sendStatus(204);
     },
+    // Administrators only (mounted under /admin, so it is also written to the audit log).
+    // Unlike archive, this removes the record and its stored photo for good.
+    async remove(req,res) {
+      const id = req.params.storefront;
+      if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return res.status(404).json({error:'Storefront not found.'});
+      const rows = await catalog.run('DELETE FROM storefronts WHERE id=$1 RETURNING photo_key',[id]);
+      if (!rows.length) return res.status(404).json({error:'Storefront not found.'});
+      // The row is gone first, so a failed object delete can never leave a broken record.
+      if (rows[0].photo_key && photos) await discard(rows[0].photo_key);
+      res.sendStatus(204);
+    },
     async create(req,res) {
       if (req.user.role === 'collector') {
         // Each collector has a daily capture ceiling, wherever the photo bytes are stored.

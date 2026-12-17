@@ -97,6 +97,30 @@ test('create, read and replace keep bytes in the bucket and only the key in the 
   assert.notEqual(row.photo_key, firstKey);
   assert.deepEqual([...s3.objects.keys()], [row.photo_key]);
 
+  // Permanent delete removes the row and its object. Unknown or malformed ids change nothing.
+  const query = catalog.run;
+  catalog.run = async (sql, args) => {
+    assert.equal(sql, 'DELETE FROM storefronts WHERE id=$1 RETURNING photo_key');
+    const found = rows.get(args[0]);
+    if (!found) return [];
+    rows.delete(args[0]);
+    return [{ photo_key: found.photo_key }];
+  };
+  for (const storefront of ['not-an-id', '3b241101-e2bb-4255-8caf-4136c566a962']) {
+    const missing = response();
+    await controller.remove({ params: { storefront } }, missing);
+    assert.equal(missing.statusCode, 404);
+  }
+  assert.equal(s3.objects.size, 1);
+  const removed = response();
+  await controller.remove({ params: { storefront: row.id } }, removed);
+  assert.equal(removed.statusCode, 204);
+  assert.equal(rows.size, 0);
+  assert.equal(s3.objects.size, 0);
+  rows.set(row.id, row);
+  s3.objects.set(row.photo_key, { Body: Buffer.alloc(1), ContentType: 'image/png' });
+  catalog.run = query;
+
   // A failed insert must not leave an orphaned object.
   catalog.add = async () => { throw new Error('insert failed'); };
   await assert.rejects(controller.create({ user, details: { name: 'X', market: 'Y', landmark: '' }, body: { photo: await image('#0000ff') } }, response()), /insert failed/);

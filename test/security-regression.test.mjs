@@ -26,7 +26,7 @@ test('audit findings stay fixed', async t => {
   await migratePostgres({query:async(sql,values)=>values?engine.query(sql,values):(await engine.exec(sql)).at(-1)});
   const run=async(sql,values=[])=>(await engine.query(sql,values)).rows;
   await engine.exec(`CREATE TABLE storefronts (id text PRIMARY KEY,owner text,archived integer DEFAULT 0,created text,
-    name text,market text,landmark text,mime text,photo_bytes bytea,road_id text,road_side text,offset_m double precision,frontage_m double precision);
+    name text,market text,landmark text,mime text,photo_bytes bytea,photo_key text,road_id text,road_side text,offset_m double precision,frontage_m double precision);
     CREATE TABLE market_roads (id text PRIMARY KEY,market text,area_type text,name text,start_label text,end_label text,length_m double precision);`);
   await migrateUsers(run);
   await migrateAccess(run);
@@ -122,6 +122,29 @@ test('audit findings stay fixed', async t => {
     assert.equal(item.name,null);assert.equal(item.unitPriceMinor,null);
     assert.equal(JSON.stringify(basket.body).includes('PRIVATE DRAFT NAME'),false);
     assert.deepEqual(basket.body.data.totals,{});
+  });
+
+  await t.test('the database map is for administrators only and holds no row contents',async()=>{
+    assert.equal((await call('GET','/api/admin/database')).status,401);
+    assert.equal((await call('GET','/api/admin/database',undefined,collector)).status,403);
+    const map=await call('GET','/api/admin/database',undefined,admin);
+    assert.equal(map.status,200);
+    assert.ok(map.body.tables.some(table=>table.id==='public.users'&&table.rows>0));
+    const text=JSON.stringify(map.body);
+    assert.equal(text.includes('admin@example.test'),false);
+    assert.equal(text.includes('collector@example.test'),false);
+  });
+
+  await t.test('permanent storefront delete is for administrators only and is audited',async()=>{
+    const id='3b241101-e2bb-4255-8caf-4136c566a962';
+    await run('INSERT INTO storefronts(id,owner,archived,created) VALUES($1,$2,1,$3)',[id,'collector@example.test',new Date().toISOString()]);
+    assert.equal((await call('DELETE','/api/admin/storefronts/'+id,undefined,collector)).status,403);
+    assert.equal((await run('SELECT 1 FROM storefronts WHERE id=$1',[id])).length,1);
+    assert.equal((await call('DELETE','/api/admin/storefronts/not-an-id',undefined,admin)).status,404);
+    // Archived records can be deleted too, so their stored photos do not linger.
+    assert.equal((await call('DELETE','/api/admin/storefronts/'+id,undefined,admin)).status,204);
+    assert.equal((await run('SELECT 1 FROM storefronts WHERE id=$1',[id])).length,0);
+    assert.equal((await call('DELETE','/api/admin/storefronts/'+id,undefined,admin)).status,404);
   });
 
   await t.test('F07 staff sessions are shared by every instance and stay revoked',async()=>{

@@ -13,6 +13,7 @@ function list(rows,columns) {
 
 function preview(page) {
   switch (page.icon) {
+    case 'database':
     case 'surveys':
     case 'map':
     case 'walks': return list(4,3);

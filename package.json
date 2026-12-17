@@ -19,6 +19,7 @@
     "test:loading": "node test-support/strip-loading.mjs",
     "test:strip": "node test-support/road-strip-browser.mjs",
     "test:map": "node test-support/road-map-browser.mjs",
+    "test:database": "node test-support/database-browser.mjs",
     "test:ui": "node test-support/dashboard-browser.mjs"
   },
   "dependencies": {

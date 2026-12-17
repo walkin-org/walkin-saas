@@ -275,6 +275,7 @@ label .field-hint { margin: 7px 0 0; }
 .confirm-dialog h2 { font-size: 1.25rem; margin: 0 0 12px; }
 .confirm-dialog p { color: var(--muted); font-size: .9375rem; line-height: 1.7; }
 .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 28px; }
+.delete-action { margin-left: 16px; color: #984b3d; font-weight: 600; }
 .danger-button { background: #984b3d; color: #fff; }
 .danger-button:hover { background: #813b2f; }
 .nav-scrim { display: none; }
@@ -372,3 +373,37 @@ label .field-hint { margin: 7px 0 0; }
 .roadmap-name { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); background: #1f1b2eeb; color: white; border-radius: 10px; padding: 5px 10px; font-weight: 600; font-size: .84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .roadmap-name b { color: #d9bdff; margin-right: 3px; }
 .survey .roadmap-name small { display: block; margin: 0; color: #d8d4e6; font-weight: 400; font-size: .72rem; overflow: hidden; text-overflow: ellipsis; }
+
+/* Database structure page */
+.dbmap-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin: 0 0 16px; }
+.dbmap-toolbar label { display: grid; gap: 6px; font-size: .82rem; font-weight: 600; }
+.dbmap-toolbar input[type=search], .dbmap-toolbar select { min-width: 220px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: white; color: var(--ink); font: inherit; }
+.dbmap-toolbar .dbmap-check { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; font-weight: 450; }
+.dbmap-toolbar .dbmap-check { white-space: nowrap; }
+.dbmap-toolbar .dbmap-check input { width: auto; margin: 0; flex: none; }
+.dbmap-grid { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill,minmax(230px,1fr)); gap: 12px; }
+.dbmap-card { display: grid; gap: 4px; width: 100%; padding: 14px; text-align: left; background: white; color: var(--ink); border: 1px solid var(--border); border-radius: 8px; font-weight: 450; }
+.dbmap-card:hover { border-color: #b9b9b4; }
+.dbmap-card.active { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.dbmap-card strong { font-size: .98rem; overflow-wrap: anywhere; }
+.dbmap-card small { color: var(--muted); font-size: .76rem; }
+.dbmap-schema { font-size: .72rem; color: var(--muted); }
+.dbmap-count { font-size: 1.25rem; font-weight: 650; }
+.dbmap-bar { display: block; height: 4px; background: #eeeeeb; border-radius: 2px; overflow: hidden; margin: 2px 0 4px; }
+.dbmap-bar i { display: block; height: 100%; background: var(--gold); }
+.dbmap-detail { margin: 0 0 18px; }
+.dbmap-neighbours { display: grid; grid-template-columns: minmax(150px,1fr) minmax(0,2.4fr) minmax(150px,1fr); gap: 20px; align-items: start; }
+.dbmap-neighbours h3 { margin: 0 0 8px; font-size: .84rem; }
+.dbmap-neighbours h3 small { color: var(--muted); font-weight: 450; }
+.dbmap-links ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dbmap-links li { display: grid; gap: 1px; }
+.dbmap-links small { color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
+.dbmap .text-button { padding: 0; text-align: left; overflow-wrap: anywhere; }
+.dbmap-columns { min-width: 0; overflow-x: auto; }
+.dbmap-columns table { width: 100%; border-collapse: collapse; font-size: .84rem; }
+.dbmap-columns th { text-align: left; font-size: .74rem; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.dbmap-columns td { padding: 7px 8px; border-bottom: 1px solid #efefec; vertical-align: top; }
+.dbmap-columns code { font-size: .84rem; }
+.dbmap-required { color: #984b3d; margin-left: 3px; }
+.dbmap-key { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #fff3c4; font-size: .74rem; font-weight: 600; margin-right: 6px; }
+@media (max-width: 900px) { .dbmap-neighbours { grid-template-columns: 1fr; } }

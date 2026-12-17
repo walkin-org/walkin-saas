@@ -18,13 +18,13 @@ function ConfirmDialog({kind,name,onCancel,onConfirm,busy}) {
   const ref=useRef(null);
   useEffect(()=>{ref.current.showModal();},[]);
   return <dialog ref={ref} className="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-description" onCancel={event=>{event.preventDefault();if(!busy)onCancel();}}>
-    <h2 id="confirm-title">{kind==='archive'?'Archive this capture?':'Discard your changes?'}</h2>
-    <p id="confirm-description">{kind==='archive'?`“${name}” will be removed from this collection and the Android catalog. Its stored image will be retained.`:'Your unsaved photo and details will be lost.'}</p>
-    <div className="dialog-actions"><button autoFocus type="button" className="secondary" disabled={busy} onClick={onCancel}>{kind==='archive'?'Keep capture':'Keep editing'}</button><button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>{busy?'Archiving…':kind==='archive'?'Archive capture':'Discard changes'}</button></div>
+    <h2 id="confirm-title">{kind==='archive'?'Archive this capture?':kind==='delete'?'Delete this capture permanently?':'Discard your changes?'}</h2>
+    <p id="confirm-description">{kind==='archive'?`“${name}” will be removed from this collection and the Android catalog. Its stored image will be retained.`:kind==='delete'?`“${name}” and its photo will be deleted for everyone. This cannot be undone.`:'Your unsaved photo and details will be lost.'}</p>
+    <div className="dialog-actions"><button autoFocus type="button" className="secondary" disabled={busy} onClick={onCancel}>{kind==='discard'?'Keep editing':'Keep capture'}</button><button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>{busy?(kind==='delete'?'Deleting…':'Archiving…'):kind==='archive'?'Archive capture':kind==='delete'?'Delete permanently':'Discard changes'}</button></div>
   </dialog>;
 }
 
-function CaptureForm({record,initialMarket,onSave,onCancel,onArchive,onDirty}) {
+function CaptureForm({record,initialMarket,onSave,onCancel,onArchive,onDelete,onDirty}) {
   const [photo,setPhoto]=useState(null);
   const [reading,setReading]=useState(false);
   const [dragging,setDragging]=useState(false);
@@ -92,7 +92,7 @@ function CaptureForm({record,initialMarket,onSave,onCancel,onArchive,onDirty}) {
         </section>
       </div>
       {error && <p className="notice error" role="alert">{error} Your changes are still here. Please try saving again.</p>}
-      <div className="capture-footer"><div>{record?<button type="button" className="text-button archive-action" onClick={onArchive}>Archive capture</button>:<span className="field-hint">Photo and details are saved together.</span>}</div><div className="form-actions"><button type="button" className="secondary" onClick={onCancel}>Cancel</button><button className="primary" disabled={reading || Boolean(photoError)}><Icon name="check"/>{busy?'Saving capture…':record?'Save changes':'Save capture'}</button></div></div>
+      <div className="capture-footer"><div>{record?<><button type="button" className="text-button archive-action" onClick={onArchive}>Archive capture</button>{onDelete&&<button type="button" className="text-button archive-action delete-action" onClick={onDelete}>Delete permanently</button>}</>:<span className="field-hint">Photo and details are saved together.</span>}</div><div className="form-actions"><button type="button" className="secondary" onClick={onCancel}>Cancel</button><button className="primary" disabled={reading || Boolean(photoError)}><Icon name="check"/>{busy?'Saving capture…':record?'Save changes':'Save capture'}</button></div></div>
     </fieldset>
   </form>;
 }
@@ -128,6 +128,12 @@ export function Catalog({all=false,mode='both'}) {
     catch(e){setArchiveError(e.message);setConfirm(null);}
     finally{setArchiving(false);}
   }
+  async function remove(){
+    setArchiving(true);setArchiveError('');
+    try{await api('admin/storefronts/'+editing.id,'DELETE');setConfirm(null);dirty.current=false;setEditing(null);setAdding(false);setMessage('Capture and photo deleted.');reload(n=>n+1);focusHeading();}
+    catch(e){setArchiveError(e.message);setConfirm(null);}
+    finally{setArchiving(false);}
+  }
   const data=rows || [];
   const counts={all:data.length,photo:data.filter(row=>!row.mime).length,unmapped:data.filter(row=>!row.road_id).length};
   const needle=query.trim().toLowerCase();
@@ -138,7 +144,7 @@ export function Catalog({all=false,mode='both'}) {
     </div>
     {message && <div className="notice success" role="status"><Icon name="check"/><span>{message}</span>{mode==='create' && <a href={libraryPath}>View collection</a>}<button className="icon-button" aria-label="Dismiss message" onClick={()=>setMessage('')}><Icon name="close"/></button></div>}
     {archiveError && <p className="notice error" role="alert">{archiveError}</p>}
-    {showForm?<CaptureForm key={(editing?.id || 'new')+formKey} record={editing} initialMarket={lastMarket} onSave={saved} onCancel={cancel} onArchive={()=>setConfirm('archive')} onDirty={()=>{dirty.current=true;}}/>:<>
+    {showForm?<CaptureForm key={(editing?.id || 'new')+formKey} record={editing} initialMarket={lastMarket} onSave={saved} onCancel={cancel} onArchive={()=>setConfirm('archive')} onDelete={all?()=>setConfirm('delete'):undefined} onDirty={()=>{dirty.current=true;}}/>:<>
       <div className="collection-toolbar"><div className="collection-tabs" role="group" aria-label="Filter captures">{[['all','All captures'],['photo','Needs photo'],['unmapped','Unmapped']].map(([value,label])=><button key={value} className={filter===value?'active':''} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}<span>{rows===null?'—':counts[value]}</span></button>)}</div>
         <label className="search-field"><span className="sr-only">Search captures</span><Icon name="search"/><input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search name or market"/></label>
       </div>
@@ -150,6 +156,6 @@ export function Catalog({all=false,mode='both'}) {
       </button>)}</div>:!loading && !loadError?<div className="collection-empty"><span className="empty-symbol"><Icon name={query?'search':'image'}/></span><h2>{query || filter!=='all'?'No captures to show':'Your collection starts here'}</h2><p>{query || filter!=='all'?'Try another search or choose a different filter.':'Add your first storefront photo and its location details.'}</p><button className={query || filter!=='all'?'secondary':'primary'} onClick={()=>{if(query || filter!=='all'){setQuery('');setFilter('all');}else openForm();}}>{query || filter!=='all'?'Clear filters':'Create first capture'}</button></div>:null}
       {visible.length>limit && <div className="load-more"><span>Showing {limit} of {visible.length}</span><button className="secondary" onClick={()=>setLimit(n=>n+12)}>Show more captures</button></div>}
     </>}
-    {confirm && <ConfirmDialog kind={confirm} name={editing?.name} busy={archiving} onCancel={()=>setConfirm(null)} onConfirm={confirm==='archive'?archive:closeForm}/>}
+    {confirm && <ConfirmDialog kind={confirm} name={editing?.name} busy={archiving} onCancel={()=>setConfirm(null)} onConfirm={confirm==='archive'?archive:confirm==='delete'?remove:closeForm}/>}
   </div>;
 }

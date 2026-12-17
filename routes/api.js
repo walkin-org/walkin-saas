@@ -1,6 +1,7 @@
 import express from 'express';
 import { accessController } from '../controllers/access.js';
 import { healthController } from '../controllers/health.js';
+import { databaseController } from '../controllers/schema.js';
 import { storefrontController } from '../controllers/storefront.js';
 import { requireAdmin, requirePermanentPassword } from '../middlewares/access.js';
 import { jsonRequests } from '../middlewares/http.js';
@@ -76,9 +77,11 @@ export async function apiRoutes(catalog, report) {
   router.get('/admin/overview', health.overview);
   router.get('/admin/logs', health.logs);
   router.get('/admin/audit', access.auditLog);
+  router.get('/admin/database', databaseController(catalog).map);
   router.get('/admin/collectors', access.listCollectors);
   router.post('/admin/collectors', json, access.invite);
   router.patch('/admin/collectors/:email', json, access.updateCollector);
+  router.delete('/admin/storefronts/:storefront', storefront.remove);
 
   router.param('id', loadStorefront(catalog));
   router.get('/storefronts', storefront.list);
