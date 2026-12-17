@@ -17,7 +17,7 @@ const dir=await mkdtemp(join(tmpdir(),'road-browser-'));
 const adminPassword=randomUUID(), adminEmail='studio@example.test';
 const proc=spawn(process.execPath,['dev-local.js'],{windowsHide:true,env:{
   PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TEMP:tmpdir(),TMP:tmpdir(),HOST:'127.0.0.1',PORT:'0',
-  STRIP_ACCESS:'members',ADMIN_EMAIL:adminEmail,ADMIN_PASSWORD:adminPassword,DATA_DIR:dir,LOCAL_DATABASE_DIR:join(dir,'pg'),NODE_ENV:'test'
+  STRIP_ACCESS:'members',STRIP_MEMORY_MB:'0',ADMIN_EMAIL:adminEmail,ADMIN_PASSWORD:adminPassword,DATA_DIR:dir,LOCAL_DATABASE_DIR:join(dir,'pg'),NODE_ENV:'test'
 },stdio:['ignore','pipe','inherit']});
 let browser;
 const base=new Promise((resolve,reject)=>{
@@ -50,6 +50,11 @@ try{
   await click(admin,'Assign');
   for(const [field,value] of Object.entries({market:'Pilot market',city:'Pune',road:'Arcade Lane',startLabel:'Clock tower',endLabel:'Bus stand',path:'18,73\n18,73.001\n18.001,73.001'}))
     await admin.locator('[name="'+field+'"]').fill(value);
+  // Each card stacks its heading, hint and form; the fields span the card instead of being squeezed beside the heading.
+  const card=await admin.locator('.survey-grid article').first().boundingBox(),road=await admin.locator('[name="road"]').boundingBox();
+  assert.ok(road.width>card.width*0.8,'Form fields use the full card width');
+  assert.ok((await admin.getByRole('heading',{name:'Draw a road'}).boundingBox()).height<40,'Heading stays on one line');
+  await admin.screenshot({path:'.tmp/ui/survey-assign.png',fullPage:true});
   await click(admin,'Save road');
   await admin.locator('select[name=roadId]').selectOption({index:1});
   await admin.locator('select[name=collectorId]').selectOption({index:1});

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { RoadFields } from './RoadFields.jsx';
 import { Icon } from './Icon.jsx';
+import { PhotoCropper } from './PhotoCropper.jsx';
 
 const dateLabel = value => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : 'Date unavailable';
 const fileSize = bytes => bytes < 1024*1024 ? Math.max(1,Math.round(bytes/1024))+' KB' : (bytes/1024/1024).toFixed(1)+' MB';
@@ -31,6 +32,7 @@ function CaptureForm({record,initialMarket,onSave,onCancel,onArchive,onDelete,on
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [photoError,setPhotoError]=useState('');
+  const [cropping,setCropping]=useState(null),[opening,setOpening]=useState(false);
   const input=useRef(null),choose=useRef(null),sequence=useRef(0);
   useEffect(()=>()=>{sequence.current++;},[]);
   useEffect(()=>()=>{if(photo)URL.revokeObjectURL(photo.url);},[photo]);
@@ -57,6 +59,38 @@ function CaptureForm({record,initialMarket,onSave,onCancel,onArchive,onDelete,on
     } catch(e) {URL.revokeObjectURL(url);if(attempt===sequence.current)setPhotoError(e.message);}
     finally {if(attempt===sequence.current)setReading(false);}
   }
+  // A newly chosen photo is cropped as it is. A saved photo is fetched first, and the crop
+  // then replaces it when the capture is saved.
+  async function startCrop() {
+    if(busy || opening) return;
+    setPhotoError('');
+    if(photo) {setCropping({url:photo.url,width:photo.width,height:photo.height,type:photo.file.type,name:photo.file.name});return;}
+    setOpening(true);
+    let url;
+    try {
+      const response=await fetch('/api/storefronts/'+record.id+'/photo',{credentials:'same-origin',cache:'no-store'});
+      if(!response.ok) throw new Error('The saved photo could not be opened for cropping.');
+      const blob=await response.blob();
+      url=URL.createObjectURL(blob);
+      const dimensions=await new Promise((resolve,reject)=>{
+        const image=new Image();
+        image.onload=()=>resolve({width:image.naturalWidth,height:image.naturalHeight});
+        image.onerror=()=>reject(new Error('The saved photo could not be opened for cropping.'));
+        image.src=url;
+      });
+      setCropping({url,...dimensions,type:blob.type,name:record.name,temporary:true});
+    } catch(e) {if(url)URL.revokeObjectURL(url);setPhotoError(e.message);}
+    finally {setOpening(false);}
+  }
+  function closeCrop() {
+    if(cropping?.temporary)URL.revokeObjectURL(cropping.url);
+    setCropping(null);
+  }
+  function applyCrop(file,dimensions) {
+    sequence.current++;
+    setPhoto({file,url:URL.createObjectURL(file),...dimensions});
+    onDirty();setError('');closeCrop();
+  }
   async function save(event) {
     event.preventDefault();
     if(busy || reading) return;
@@ -81,6 +115,7 @@ function CaptureForm({record,initialMarket,onSave,onCancel,onArchive,onDelete,on
             {preview?<img className="photo-preview" src={preview} alt={record?'Photo of '+record.name:'Selected storefront photo'}/>:<div className="drop-prompt"><span className="upload-symbol"><Icon name="upload"/></span><h3>Drop your storefront photo here</h3><p>Or choose a photo from your device.</p></div>}
             <button ref={choose} className={preview?'secondary replace-photo':'primary'} type="button" disabled={reading} onClick={()=>input.current?.click()}><Icon name={preview?'image':'plus'}/>{reading?'Opening photo…':preview?'Replace photo':'Choose photo'}</button>
           </div>
+          {preview && <button type="button" className="secondary crop-photo" disabled={reading || opening} onClick={startCrop}><Icon name="crop"/>{opening?'Opening photo…':'Crop photo'}</button>}
           {photo && <div className="file-details"><Icon name="check"/><div><strong title={photo.file.name}>{photo.file.name}</strong><span>{fileSize(photo.file.size)} · {photo.width} × {photo.height} px</span></div><button type="button" className="icon-button" aria-label="Remove selected photo" onClick={()=>{sequence.current++;setPhoto(null);setPhotoError('');onDirty();}}><Icon name="close"/></button></div>}
           {photoError && <p className="notice error" role="alert">{photoError}</p>}
           <div className="photo-guidance"><h3>A good capture starts here</h3><p>Face the storefront straight on. Keep the full entrance and shop sign in frame, with text sharp enough to read.</p></div>
@@ -94,6 +129,7 @@ function CaptureForm({record,initialMarket,onSave,onCancel,onArchive,onDelete,on
       {error && <p className="notice error" role="alert">{error} Your changes are still here. Please try saving again.</p>}
       <div className="capture-footer"><div>{record?<><button type="button" className="text-button archive-action" onClick={onArchive}>Archive capture</button>{onDelete&&<button type="button" className="text-button archive-action delete-action" onClick={onDelete}>Delete permanently</button>}</>:<span className="field-hint">Photo and details are saved together.</span>}</div><div className="form-actions"><button type="button" className="secondary" onClick={onCancel}>Cancel</button><button className="primary" disabled={reading || Boolean(photoError)}><Icon name="check"/>{busy?'Saving capture…':record?'Save changes':'Save capture'}</button></div></div>
     </fieldset>
+    {cropping && <PhotoCropper source={cropping} onApply={applyCrop} onCancel={closeCrop}/>}
   </form>;
 }
 

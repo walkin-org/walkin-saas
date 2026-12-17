@@ -1,4 +1,5 @@
 // Browser UI checks use an isolated HTTP fixture; never the configured application database.
+import sharp from 'sharp';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -80,6 +81,25 @@ try {
   await page.getByText('This file could not be opened as an image. Choose another photo.').waitFor();
   await page.getByLabel('Storefront photo file').setInputFiles(join(root,'datasets','demo-market','tea-counter.png'));
   await page.locator('.file-details').waitFor();assert.equal(await page.getByRole('button',{name:'Save capture',exact:true}).isEnabled(),true);
+  // Crop the chosen photo: nothing to apply until the frame changes, then a square, a corner drag and a key nudge.
+  await page.getByRole('button',{name:'Crop photo',exact:true}).click();
+  const cropper=page.getByRole('dialog',{name:'Crop photo'});await cropper.waitFor();
+  assert.equal(await cropper.getByRole('button',{name:'Apply crop'}).isDisabled(),true);
+  await cropper.getByRole('button',{name:'Square',exact:true}).click();
+  const cropSize=async()=>(await cropper.locator('.crop-size').innerText()).match(/^(\d+) × (\d+) px/).slice(1).map(Number);
+  const square=await cropSize();assert.equal(square[0],square[1]);
+  const corner=await cropper.locator('.crop-handle.se').boundingBox();
+  await page.mouse.move(corner.x+corner.width/2,corner.y+corner.height/2);await page.mouse.down();
+  await page.mouse.move(corner.x+corner.width/2-60,corner.y+corner.height/2-60,{steps:4});await page.mouse.up();
+  const smaller=await cropSize();assert.ok(smaller[0]<square[0]&&smaller[0]===smaller[1],'A locked shape stays square while resizing');
+  const before=await cropper.locator('.crop-box').boundingBox();
+  await cropper.locator('.crop-box').focus();await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
+  assert.ok((await cropper.locator('.crop-box').boundingBox()).x>before.x);
+  assert.deepEqual(await cropSize(),smaller);
+  await page.screenshot({path:join(output,'capture-crop.png')});
+  await cropper.getByRole('button',{name:'Apply crop'}).click();
+  await page.getByText('tea-counter-cropped.png').waitFor();assert.equal(await page.getByRole('dialog').count(),0);
+  assert.ok((await page.locator('.file-details').innerText()).includes(smaller[0]+' × '+smaller[1]+' px'));
   await page.getByRole('button',{name:/Map placement/}).click();await page.getByRole('combobox',{name:'Road',exact:true}).selectOption('road-demo');
   await page.getByRole('button',{name:/Map placement/}).click();await page.getByRole('button',{name:'Save capture',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:/Map placement/}).getAttribute('aria-expanded'),'true');
@@ -93,7 +113,15 @@ try {
   await page.screenshot({path:join(output,'capture-filled.png'),fullPage:true});
   await page.getByRole('button',{name:'Save capture',exact:true}).click();await heading('Image collection').waitFor();
   assert.equal(writes.at(-1).body.market,'Demo Arcade Market');assert.deepEqual(writes.at(-1).body.placement,{roadId:'road-demo',side:'right',offsetM:20,frontageM:8});assert.ok(writes.at(-1).body.photo.length>100);
+  const uploaded=await sharp(Buffer.from(writes.at(-1).body.photo,'base64')).metadata();
+  assert.equal(uploaded.format,'png');assert.equal(uploaded.width,uploaded.height);assert.ok(uploaded.width<700,'The cropped photo is what gets saved');
   await page.getByRole('button',{name:'Edit capture: Browser test capture',exact:true}).click();await heading('Edit capture').waitFor();
+  // A saved photo can be opened for cropping too. Cancelling leaves it untouched.
+  await page.getByRole('button',{name:'Crop photo',exact:true}).click();
+  const saved=page.getByRole('dialog',{name:'Crop photo'});await saved.waitFor();
+  await saved.getByRole('button',{name:'Landscape 4:3',exact:true}).click();
+  await saved.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await page.getByRole('dialog').count(),0);
+  assert.equal(await page.locator('.file-details').count(),0);
   await fill('Storefront name','Updated browser capture');await page.getByRole('button',{name:'Save changes',exact:true}).click();await heading('Image collection').waitFor();
   assert.equal(writes.at(-1).method,'PUT');assert.equal(writes.at(-1).body.photo,'');assert.equal(writes.at(-1).body.placement.roadId,'road-demo');
   await page.getByRole('button',{name:'Edit capture: Updated browser capture',exact:true}).click();await page.getByRole('button',{name:'Archive capture',exact:true}).click();
