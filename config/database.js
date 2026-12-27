@@ -52,6 +52,12 @@ export async function connectDatabase() {
     // Bound slow queries so one expensive search cannot hold a pooled connection indefinitely.
     statement_timeout: 20000, query_timeout: 25000, idle_in_transaction_session_timeout: 30000,
   });
+  // A dropped connection (Aurora restart, failover, network blip) is reported as an 'error'
+  // event, which ends the process when nobody listens. The pool already discards the connection
+  // and opens a new one; a query in progress still fails with its own error. The client listener
+  // also covers connections that are checked out, which the pool itself does not watch.
+  pool.on('error', error => console.warn('Database connection lost: ' + error.message));
+  pool.on('connect', client => client.on('error', () => {}));
   // Aurora can reject the initial handshake while resuming. Retry only connection
   // acquisition, before sending any application or migration statements.
   if (typeof options.password === 'function') {

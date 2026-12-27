@@ -1,3 +1,4 @@
+import { mobilePhoto } from './mobile.js';
 import { randomUUID } from 'node:crypto';
 
 const roadFields = 'id,market,area_type,name,start_label,end_label,length_m';
@@ -37,12 +38,12 @@ export function marketRoads(db) {
     async map(req,res) {
       const road = await get(req.params.roadId);
       if (!road) return res.status(404).json({error:'Road not found.'});
-      const rows = await db.run(`SELECT id,name,landmark,road_side,offset_m,frontage_m,mime FROM storefronts
+      const rows = await db.run(`SELECT id,name,landmark,road_side,offset_m,frontage_m,mime,coalesce(left(md5(photo_key),8),octet_length(photo_bytes)::text) AS photo_version FROM storefronts
         WHERE road_id=$1 AND archived=0 ORDER BY offset_m,id`,[road.id]);
       const sides = {left:[],right:[]};
       for (const row of rows) sides[row.road_side].push({
         storefrontId:row.id,name:row.name,landmark:row.landmark,offsetM:row.offset_m,frontageM:row.frontage_m,
-        facadeUrl:row.mime ? '/api/mobile/storefronts/'+row.id+'/photo' : null
+        facadeUrl:mobilePhoto(row)
       });
       res.json({road,...sides});
     }

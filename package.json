@@ -8,6 +8,7 @@
   },
   "scripts": {
     "db:migrate": "node --env-file-if-exists=.env database/migrate.mjs",
+    "photos:resize": "node --env-file-if-exists=.env database/resize-photos.mjs",
     "seed:market": "node --env-file-if-exists=.env datasets/demo-market/seed.js",
     "build": "node client-build.js",
     "dev": "node --watch --env-file-if-exists=.env server.js",

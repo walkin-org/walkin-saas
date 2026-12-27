@@ -31,19 +31,19 @@ function legacyDocumentation() {
   const placement=nullable(object({roadId:str(100),side:choice('left','right'),offsetM:num(0,1000000),frontageM:num(0.01,1000000)},['roadId','side','offsetM','frontageM']));
   const storefront=object({name:str(120),market:str(120),landmark:str(300,{minLength:0}),photo:str(7000000,{description:'Base64 JPEG/PNG bytes, at most 5 MiB decoded.'}),placement},['name','market']);
   for(const [method,path,summary,options] of [
-    ['get','/storefronts','Search captured storefronts',{parameters:[queryParameter('q')],response:{type:'array',items:{type:'object'}}}],
+    ['get','/storefronts','Search captured storefronts',{parameters:['q','filter','sort','limit','cursor','road'].map(name=>queryParameter(name)),response:{type:'object'}}],
     ['post','/storefronts','Capture a storefront',{body:storefront,status:201}],
     ['get','/storefronts/:id','Storefront details',{}],
     ['put','/storefronts/:id','Update a storefront',{body:storefront}],
     ['delete','/storefronts/:id','Archive a storefront',{status:204}],
-    ['get','/storefronts/:id/photo','Storefront image',{}],
+    ['get','/storefronts/:id/photo','Storefront image',{parameters:[queryParameter('size')]}],
     ['get','/roads','List straight market roads',{response:{type:'array',items:{type:'object'}}}],
     ['post','/roads','Create a straight market road',{body:object({market:str(120),area_type:choice('business_market','shopping_area'),name:str(120),start_label:str(120),end_label:str(120),length_m:num(0.01,1000000)},['market','area_type','name','start_label','end_label','length_m']),status:201}],
   ]) staff(method,path,summary,options);
-  mobile('get','/storefronts','Paginated storefront feed',{parameters:[...pageParameters,queryParameter('q')],response:{type:'object'}});
-  for(const path of ['/storefronts/:id','/storefronts/:id/photo','/roads','/roads/:roadId/map']) mobile('get',path,'Read Android storefront catalog',{response:{type:'object'}});
+  mobile('get','/storefronts','Paginated storefront feed',{parameters:[...pageParameters,queryParameter('q'),queryParameter('cursor')],response:{type:'object'}});
+  for(const path of ['/storefronts/:id','/storefronts/:id/photo','/roads','/roads/:roadId/map']) mobile('get',path,'Read Android storefront catalog',{response:{type:'object'},...(path.endsWith('/photo')&&{parameters:[queryParameter('size')]})});
   for(const path of ['/api/storefronts/{id}/photo','/api/mobile/storefronts/{id}/photo']) {
-    contract.paths[path].get.responses[200]={description:'Image bytes',content:{'image/jpeg':{schema:{type:'string',format:'binary'}},'image/png':{schema:{type:'string',format:'binary'}}}};
+    contract.paths[path].get.responses[200]={description:'Image bytes',content:{'image/jpeg':{schema:{type:'string',format:'binary'}},'image/png':{schema:{type:'string',format:'binary'}},'image/webp':{schema:{type:'string',format:'binary'}}}};
   }
   // Legacy IDs include demo slugs as well as UUIDs.
   for(const [path,methods] of Object.entries(contract.paths)) if(!path.startsWith('/api/v1/')) for(const operation of Object.values(methods)) {

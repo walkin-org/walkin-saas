@@ -1,3 +1,4 @@
+import {Guide} from './Guide.jsx';
 import {useState,useEffect,useRef} from 'react';
 import {api} from './api.js';
 
@@ -163,6 +164,12 @@ export function Surveys(){
   const review=photos.filter(p=>['needs_review','flagged'].includes(p.status));
   return <section className="survey">
     <div className="pagehead"><h1>Road surveys</h1><button className="quiet" disabled={busy} onClick={()=>run(refresh,false)}>Refresh</button></div>
+    <Guide label="How a road survey works" current={review.length?3:work.some(w=>w.status==='submitted')?4:!roads.length?0:work.some(w=>w.status&&w.status!=='accepted')?2:roads.some(r=>!(r.stripVersion>0))?1:-1} steps={[
+      {title:'Draw a road',hint:roads.length?roads.length+(roads.length===1?' road':' roads'):'Start to end',onClick:()=>setTab('Assign')},
+      {title:'Assign a side',hint:'Pick a collector',onClick:()=>setTab('Assign')},
+      {title:'Collector walks',hint:'Takes the photos'},
+      {title:'Check photos',hint:review.length?review.length+' waiting':'None waiting',onClick:()=>setTab('Review')},
+      {title:'Publish the side',hint:'Goes on the road map',onClick:()=>setTab('Roads')}]}/>
     <div className="survey-actions">{['Roads','Assign','Review','Reports'].map(name=><button key={name} className={name===tab?'':'quiet'} onClick={()=>setTab(name)}>{name}{name==='Review'?' · '+review.length:name==='Reports'?' · '+reports.length:''}</button>)}</div>
     <p role="status">{busy?'Working…':message}</p>
     {tab==='Assign'&&<Setup {...{run,busy,roads,people,markets}}/>}

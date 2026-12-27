@@ -1,3 +1,4 @@
+import {Guide} from './Guide.jsx';
 import {useEffect,useState} from 'react';
 import {field,queue,metadata,locate,sync} from './field.js';
 
@@ -83,6 +84,11 @@ export function FieldWalk({user}){
   const submitted=road?.status==='submitted';
   return <section className="survey">
     <div className="pagehead"><h1>Field walks</h1><button className="quiet" disabled={busy} onClick={()=>run(()=>refresh())}>Refresh</button></div>
+    {road&&<Guide label="How a field walk works" current={retake||!submitted&&!slots.length&&!pending.length?0:pending.length?1:submitted?3:2} steps={[
+      {title:'Photograph in order',hint:retake?'1 photo to retake':slots.length+pending.length+' recorded'},
+      {title:'Sync photos',hint:pending.length?pending.length+' waiting to send':'All sent'},
+      {title:'Finish the walk',hint:'At the end of the road'},
+      {title:'Wait for review',hint:slots.some(s=>s.status==='flagged')?'Some photos need a retake':'You are told about any retakes'}]}/>}
     <p role="status">{busy?'Working…':message}</p>
     {!road&&!busy&&<p>No active assignments. Ask an administrator to assign a road side.</p>}
     {road&&<div className="survey-grid"><article>

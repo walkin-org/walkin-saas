@@ -6,6 +6,7 @@ import { randomUUID, scryptSync } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import express from 'express';
 import { migratePostgres } from '../database/postgresql/migrate.mjs';
+import { storefrontQueries } from '../models/catalog.js';
 import { migrateUsers } from '../models/users.js';
 import { apiRoutes } from '../routes/api.js';
 import { monitor } from '../middlewares/monitor.js';
@@ -19,14 +20,14 @@ try {
   await migratePostgres({query:async(sql,values)=>values?engine.query(sql,values):(await engine.exec(sql)).at(-1)});
   const run=async(sql,values=[])=>(await engine.query(sql,values)).rows;
   await engine.exec(`CREATE TABLE storefronts (id text PRIMARY KEY,owner text,archived integer DEFAULT 0,created text,
-    name text,market text,landmark text,mime text,photo_bytes bytea,road_id text,road_side text,offset_m double precision,frontage_m double precision);
+    name text,market text,landmark text,mime text,photo_bytes bytea,photo_key text,road_id text,road_side text,offset_m double precision,frontage_m double precision);
     CREATE TABLE market_roads (id text PRIMARY KEY,market text,area_type text,name text,start_label text,end_label text,length_m double precision);`);
   await migrateUsers(run);
   const password='Audit-fixture-only-password-123';
   const hash='audit-salt:'+scryptSync(password,'audit-salt',64).toString('hex');
   await run("INSERT INTO users (id,email,role,hash) VALUES ($1,'admin@example.test','admin',$3),($2,'collector@example.test','collector',$3)",[randomUUID(),randomUUID(),hash]);
   const db={run,transaction:work=>engine.transaction(tx=>work(async(sql,values=[])=>(await tx.query(sql,values)).rows)),
-    list:async(owner,q='',page)=>run('SELECT * FROM storefronts WHERE archived=0'+(owner?' AND owner_user_id=$1':'')+' ORDER BY created DESC'+(page?' LIMIT '+Number(page.limit)+' OFFSET '+Number(page.offset):''),owner?[owner]:[]),
+    ...storefrontQueries(run),
     get:async id=>(await run('SELECT * FROM storefronts WHERE id=$1 AND archived=0',[id]))[0],
     photo:async id=>(await run('SELECT mime,photo_bytes FROM storefronts WHERE id=$1 AND archived=0',[id]))[0],
     add:async(row,bytes)=>run('INSERT INTO storefronts (id,name,market,landmark,created,mime,owner,owner_user_id,photo_bytes,road_id,road_side,offset_m,frontage_m) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',[row.id,row.name,row.market,row.landmark,row.created,row.mime,row.owner,row.owner_user_id,bytes,row.road_id,row.road_side,row.offset_m,row.frontage_m]),

@@ -98,7 +98,7 @@ test('PostgreSQL storefronts and photos survive a server restart', {
     assert.match(await (await fetch(url)).text(), /dist\/app\.js/);
     const routeHeadings = {
       '/':'Sign in', '/admin':'Backend overview', '/admin/logs':'Request log', '/admin/collectors':'Collectors',
-      '/admin/catalog':'Image collection', '/collector':'Image collection', '/collector/new':'New capture',
+      '/admin/catalog':'Image collection', '/collector':'Image collection', '/collector/new':'Add a shop', '/admin/new':'Add a shop',
       '/admin.html':'Backend overview','/collector.html':'Image collection'
     };
     for (const [path,title] of Object.entries(routeHeadings)) {
@@ -169,18 +169,22 @@ test('PostgreSQL storefronts and photos survive a server restart', {
     const route = 'storefronts/'+row.id;
     assert.equal((await get(route)).status,200);
     assert.equal((await mutate(route,'PUT',{name:'Corner Store',market:'Market',landmark:'Fountain'})).status,200);
-    assert.equal((await (await get('storefronts?q=fountain')).json())[0].name,'Corner Store');
-    assert.deepEqual(await (await get('storefronts?q=missing')).json(),[]);
+    assert.equal((await (await get('storefronts?q=fountain')).json()).items[0].name,'Corner Store');
+    assert.deepEqual((await (await get('storefronts?q=missing')).json()).items,[]);
     assert.equal((await post({ name: ' ', market: 'Bazaar' })).status, 400);
     assert.equal((await post({ name: 'Store', market: 'Bazaar', photo: 'YmFk' })).status, 400);
     assert.equal((await post({ name: 'Other', market: 'Bazaar' })).status, 201);
     await stop();
     url = await start();
     await authenticate(collector);
-    assert.equal((await (await get('storefronts')).json()).length, 2);
+    assert.equal((await (await get('storefronts')).json()).items.length, 2);
     const feed = await (await mobile('storefronts?limit=1')).json();
     assert.equal(feed.items.length,1);
     assert.equal(feed.nextOffset,1);
+    const rest = await (await mobile('storefronts?limit=1&cursor='+feed.nextCursor)).json();
+    assert.equal(rest.items.length,1);
+    assert.notEqual(rest.items[0].id,feed.items[0].id);
+    assert.equal(rest.nextCursor,null);
     const record = await (await mobile(route)).json();
     assert.equal(record.name,'Corner Store');
     assert.deepEqual(Object.keys(record).sort(),['id','name','market','landmark','created','photoUrl'].sort());
@@ -195,7 +199,7 @@ test('PostgreSQL storefronts and photos survive a server restart', {
     await authenticate({email:secondEmail,password:invitationPassword()});
     const second = await send('password',{password:'another-collector-password'});
     cookie = second.headers.get('set-cookie').split(';')[0];
-    assert.deepEqual(await (await get('storefronts')).json(),[]);
+    assert.deepEqual((await (await get('storefronts')).json()).items,[]);
     assert.equal((await get('storefronts/'+row.id+'/photo')).status,404);
     assert.equal((await mutate(route,'DELETE')).status,404);
     assert.equal((await mutate(route,'PUT',{name:'x',market:'y'})).status,404);

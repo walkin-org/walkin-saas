@@ -31,11 +31,11 @@ const collection='collection:';
 async function loadCollection(id,roads){
   const road=roads.find(item=>item.id===collection+id);
   if(!road){const error=Error('Road not found');error.status=404;throw error;}
-  const shops=(await api('storefronts')).filter(shop=>shop.road_id===id&&!shop.archived)
+  const shops=(await api('storefronts?road='+encodeURIComponent(id))).items.filter(shop=>shop.road_id===id&&!shop.archived)
     .sort((a,b)=>a.offset_m-b.offset_m||a.id.localeCompare(b.id));
   const side=name=>shops.filter(shop=>shop.road_side===name).map((shop,index)=>({captureId:shop.id,
     label:name[0].toUpperCase()+(index+1),name:shop.name,offsetM:shop.offset_m,
-    photo:shop.mime?'/api/storefronts/'+shop.id+'/photo':null}));
+    photo:shop.mime?'/api/storefronts/'+shop.id+'/photo?v='+(shop.photo_version||''):null}));
   return {collection:true,road:{id,name:road.name,lengthM:road.lengthM,startLabel:road.startLabel,endLabel:road.endLabel},
     left:side('left'),right:side('right')};
 }
@@ -49,7 +49,7 @@ function CollectionTile({item,side}){
   const picture=shape?{width:shape.width/shape.height*100+'%',height:shape.height/shape.width*100+'%',
     transform:'translate(-50%,-50%) rotate('+turn+'deg)'}:{visibility:'hidden'};
   const inside=<>
-    {item.photo&&!failed?<img loading="lazy" src={item.photo} alt="" style={picture} onError={()=>fail(true)}
+    {item.photo&&!failed?<img loading="lazy" src={item.photo+'&size=small'} alt="" style={picture} onError={()=>fail(true)}
       onLoad={event=>setShape({width:event.target.naturalWidth,height:event.target.naturalHeight})}/>:
       <span className="roadmap-missing">{item.photo?'Photo unavailable':'No photo'}</span>}
     <span className="roadmap-distance">{Math.round(item.offsetM)} m</span>
@@ -139,9 +139,9 @@ export function RoadMap(){
       </div>
     </div>
     <p role="status">{busy?'Loading road…':message}</p>
-    {roads&&!roads.length&&<article><h2>No roads yet</h2><p>Draw a road and publish a side under <a href="/admin/surveys">Road surveys</a>, or map a shop to a road under <a href="/">Image collection</a>.</p></article>}
+    {roads&&!roads.length&&<article><h2>No roads yet</h2><p>Draw a road and publish a side under <a href="/admin/surveys">Road surveys</a>, or place a shop on a road under <a href="/admin/catalog">Image collection</a>.</p></article>}
     {road&&<>
-      <p className="roadmap-summary"><strong>{road.name}</strong> · {Math.round(road.lengthM)} m · {strip.left.length} left · {strip.right.length} right{strip.collection?' · from Image collection, not reviewed or published to members':
+      <p className="roadmap-summary"><strong>{road.name}</strong> · {Math.round(road.lengthM)} m · {strip.left.length} left · {strip.right.length} right{strip.collection?' · from Image collection, shown to members in the app':
         <> · version {strip.version} · <a href={'/strip/'+road.id}>Open member view</a></>}</p>
       {!strip.left.length&&!strip.right.length?<article>{strip.collection?'No shops are mapped to this road yet.':'No shops are visible on this road. Photos may have been withdrawn.'}</article>:
       <div className={phone?'roadmap-canvas phone':'roadmap-canvas'}>

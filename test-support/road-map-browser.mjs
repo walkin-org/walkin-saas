@@ -47,7 +47,7 @@ const oldRoad=randomUUID(),oldShops=[
   {id:randomUUID(),name:'Closed Shop',road_id:oldRoad,road_side:'right',offset_m:30,mime:'image/png',archived:1},
   {id:randomUUID(),name:'Unmapped',road_id:null,road_side:null,offset_m:null,mime:'image/png',archived:0}];
 app.get('/api/roads',(_req,res)=>res.json([{id:oldRoad,market:'Old Town',area_type:'business_market',name:'Station Road',start_label:'Station',end_label:'Clock tower',length_m:80}]));
-app.get('/api/storefronts',(_req,res)=>res.json(oldShops));
+app.get('/api/storefronts',(req,res)=>res.json({items:oldShops.filter(shop=>shop.road_id===req.query.road)}));
 const wide=await sharp(sizes[0].tile).resize(900,420,{fit:'cover',position:'top'}).webp().toBuffer();
 app.get('/api/storefronts/:id/photo',(_req,res)=>res.type('image/webp').send(wide));
 // Two shops per side per page, so the page has to follow nextPage and pass the version back.
@@ -118,7 +118,7 @@ try{
   assert.equal(await page.locator('.roadmap-tile').count(),0);
   await page.getByRole('combobox',{name:'Road'}).selectOption('collection:'+oldRoad);
   await page.locator('.roadmap-tile img').first().waitFor();
-  assert.match(await page.locator('.roadmap-summary').innerText(),/Station Road · Old Town · 80 m · 2 left · 1 right · from Image collection, not reviewed/);
+  assert.match(await page.locator('.roadmap-summary').innerText(),/Station Road · Old Town · 80 m · 2 left · 1 right · from Image collection, shown to members/);
   assert.deepEqual(await page.locator('.roadmap-tile').evaluateAll(list=>list.map(el=>el.querySelector('.roadmap-name').textContent.trim()+' '+el.querySelector('.roadmap-distance').textContent)),
     ['L1 Old Book Stall 12 m','L2 Corner Bakery 55 m','R1 Key Maker 20 m']);
   assert.equal(await page.getByText('No photo').count(),1);

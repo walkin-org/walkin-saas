@@ -110,7 +110,7 @@ function App({initialUser,destination}) {
     catch (e) {setIssue(e.message);}
   }
   if (user && !user.temporary) return <Shell user={user} links={links} page={page} logout={logout} changePassword={() => setChanging(true)}>
-    {issue && <p role="alert">{issue}</p>}{changing && <PasswordChange close={() => setChanging(false)}/>}{page.path==='/collector/walks'?<FieldWalk user={user}/>:page.path==='/admin/surveys'?<Surveys/>:page.path==='/admin/road-map'?<RoadMap/>:page.path==='/admin/database'?<Database/>:user.role === 'admin' ? <Admin tab={page.label}/> : <Catalog mode={page.path === '/collector/new' ? 'create' : 'list'}/>}</Shell>;
+    {issue && <p role="alert">{issue}</p>}{changing && <PasswordChange close={() => setChanging(false)}/>}{page.path==='/collector/walks'?<FieldWalk user={user}/>:page.path==='/admin/surveys'?<Surveys/>:page.path==='/admin/road-map'?<RoadMap/>:page.path==='/admin/database'?<Database/>:page.icon==='add'?<Catalog all={user.role === 'admin'} mode="create"/>:user.role === 'admin' ? <Admin tab={page.label}/> : <Catalog mode="list"/>}</Shell>;
   return <><header className="loginbar"><Brand/>{user && <button onClick={logout}>Sign out</button>}</header>
     <Login key={user?.email || 'login'} temporary={user?.temporary} onLogin={u => {setIssue('');setUser(u);}}/></>;
 }

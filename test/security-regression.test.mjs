@@ -9,6 +9,7 @@ import { PGlite } from '@electric-sql/pglite';
 import express from 'express';
 import sharp from 'sharp';
 import { migratePostgres } from '../database/postgresql/migrate.mjs';
+import { storefrontQueries } from '../models/catalog.js';
 import { migrateUsers, migrateAccess } from '../models/users.js';
 import { apiRoutes } from '../routes/api.js';
 import { monitor } from '../middlewares/monitor.js';
@@ -35,7 +36,7 @@ test('audit findings stay fixed', async t => {
   const hash='audit-salt:'+scryptSync(password,'audit-salt',64).toString('hex');
   await run("INSERT INTO users (id,email,role,hash,email_verified) VALUES ($1,'admin@example.test','admin',$3,1),($2,'collector@example.test','collector',$3,1)",[randomUUID(),randomUUID(),hash]);
   const db={run,transaction:work=>engine.transaction(tx=>work(async(sql,values=[])=>(await tx.query(sql,values)).rows)),
-    list:async(owner,q='',page)=>run('SELECT * FROM storefronts WHERE archived=0'+(owner?' AND owner_user_id=$1':'')+' ORDER BY created DESC'+(page?' LIMIT '+Number(page.limit)+' OFFSET '+Number(page.offset):''),owner?[owner]:[]),
+    ...storefrontQueries(run),
     get:async id=>(await run('SELECT * FROM storefronts WHERE id=$1 AND archived=0',[id]))[0],
     photo:async id=>(await run('SELECT mime,photo_bytes FROM storefronts WHERE id=$1 AND archived=0',[id]))[0],
     add:async(row,bytes)=>run('INSERT INTO storefronts (id,name,market,landmark,created,mime,owner,owner_user_id,photo_bytes,road_id,road_side,offset_m,frontage_m) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',[row.id,row.name,row.market,row.landmark,row.created,row.mime,row.owner,row.owner_user_id,bytes,row.road_id,row.road_side,row.offset_m,row.frontage_m]),
@@ -101,6 +102,11 @@ test('audit findings stay fixed', async t => {
     assert.ok(tagged.includes('PRIVATE DEVICE OWNER'));
     const uploaded=await call('POST','/api/storefronts',{name:'Tagged photo',market:'Audit market',photo:tagged.toString('base64')},collector);
     assert.equal(uploaded.status,201);
+    const smaller=await call('GET','/api/mobile/storefronts/'+uploaded.body.id+'/photo?size=small',undefined,shopper.auth);
+    assert.equal(smaller.headers.get('content-type'),'image/webp');
+    assert.equal(smaller.headers.get('cache-control'),'private, no-cache');
+    assert.equal((await sharp(smaller.bytes).metadata()).exif,undefined);
+    assert.equal((await call('GET','/api/mobile/storefronts/'+uploaded.body.id+'/photo?size=small')).status,401);
     const download=await call('GET','/api/mobile/storefronts/'+uploaded.body.id+'/photo',undefined,shopper.auth);
     assert.equal(download.status,200);assert.equal(download.headers.get('content-type'),'image/jpeg');
     assert.equal(download.bytes.includes('PRIVATE DEVICE OWNER'),false);
@@ -207,8 +213,21 @@ test('audit findings stay fixed', async t => {
     for(let i=0;i<20;i++) assert.equal((await call('POST','/api/login',{email:'admin@example.test',password:'wrong-audit-password'},from,proxied)).status,401);
     assert.equal((await call('POST','/api/login',{email:'admin@example.test',password:'wrong-audit-password'},from,proxied)).status,429);
     assert.equal((await call('POST','/api/login',{email:'collector@example.test',password},from,proxied)).status,200);
-    // Still locked, even with the right password and from a different network.
+    // Still locked for networks the account has never used, even with the right password.
     assert.equal((await call('POST','/api/login',{email:'admin@example.test',password:'Replacement-audit-password-456'},{'X-Forwarded-For':'192.0.2.31'},proxied)).status,429);
+  });
+
+  await t.test('strangers cannot lock an account out of a network it already uses',async()=>{
+    const sign=(secret,address)=>call('POST','/api/login',{email:'admin@example.test',password:secret},{'X-Forwarded-For':address},proxied);
+    const right='Replacement-audit-password-456';
+    await run("DELETE FROM auth_throttle WHERE key LIKE 'account:%'");
+    assert.equal((await sign(right,'192.0.2.40')).status,200);
+    for(let i=0;i<21;i++) await sign('wrong-audit-password','198.51.100.'+i);
+    assert.equal((await sign(right,'198.51.100.200')).status,429);
+    assert.equal((await sign(right,'192.0.2.40')).status,200);
+    // The familiar network is still limited by its own wrong guesses.
+    for(let i=0;i<20;i++) await sign('wrong-audit-password','192.0.2.40');
+    assert.equal((await sign(right,'192.0.2.40')).status,429);
   });
 
   await t.test('email verification, takeover-proof registration and password reset',async()=>{

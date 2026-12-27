@@ -45,7 +45,7 @@ Build with `docker build --platform linux/amd64 -t walkin-saas-dev:local .`. The
 
 ### Storefront photo bucket
 
-Set `STOREFRONT_PHOTO_BUCKET` (and `AWS_REGION=ap-south-1`) to store storefront photos in a private S3 bucket instead of the database. Each photo is one object at `storefronts/<uuid>`; the row keeps only that key in `storefronts.photo_key`. Photos are still served only through the authenticated `/api/storefronts/:id/photo` and `/api/mobile/storefronts/:id/photo` routes, so the bucket needs no public access, CORS or presigned URLs. Photos already stored in the database keep working and are not moved. With the variable unset, or in `DATABASE_MODE=local`, photos stay in the database.
+Set `STOREFRONT_PHOTO_BUCKET` (and `AWS_REGION=ap-south-1`) to store storefront photos in a private S3 bucket instead of the database. Each photo is one object at `storefronts/<uuid>`; the row keeps only that key in `storefronts.photo_key`. Two smaller WebP copies sit next to it as `<key>-small` (up to 720 px wide) and `<key>-medium` (up to 1280 px). They are made on upload, or on first use for older photos; `npm run photos:resize` makes all missing copies at once. Photos are still served only through the authenticated `/api/storefronts/:id/photo` and `/api/mobile/storefronts/:id/photo` routes, so the bucket needs no public access, CORS or presigned URLs. Photos already stored in the database keep working and are not moved. With the variable unset, or in `DATABASE_MODE=local`, photos stay in the database.
 
 The Mumbai development bucket is `walkin-saas-dev-images-350445709149-ap-south-1`. It blocks all public access, enforces bucket-owner ownership, encrypts with AES256, denies requests that are not over TLS, and keeps replaced or deleted photos as old versions for 30 days. To run locally against it, set `STOREFRONT_PHOTO_BUCKET` to that name and `AWS_REGION=ap-south-1`, with a signed-in AWS profile active (for example `$env:AWS_PROFILE = 'walkin-rds-dev'`).
 
@@ -62,7 +62,7 @@ Any other bucket must block all public access, use default encryption, and deny 
 }
 ```
 
-The `photo_key` column is added by `npm run db:migrate`; run it with the schema owner before starting a server that has `DB_AUTO_MIGRATE=false`.
+The `photo_key` column is added by `npm run db:migrate`; run it with the schema owner before starting a server that has `DB_AUTO_MIGRATE=false`. The same command adds the `storefront_names` and `storefront_search` indexes and the `pg_trgm` extension that search uses. Without them the server still works, only slower.
 
 ## Swagger API testing
 
@@ -110,7 +110,7 @@ Run `npm test` for the new HTTP integration suite and schema tests using isolate
 
 The image-collection workspace is available at `/collector` for collectors and `/admin/catalog` for administrators. Administrators land in the image library after signing in; operational metrics remain under Overview. The responsive layout uses a restrained palette, consistent spacing, an image grid, and one primary capture action. Search, sorting, and the **Needs photo** and **Unmapped** filters use the records visible to the signed-in account.
 
-Choose **New capture** to drop or select one JPG/PNG image up to 5 MiB, preview it, and enter its storefront name and market. Map placement is optional and expands when needed. Existing captures can be edited without re-uploading the photo. Unsaved edits prompt before navigation, saves retain their inputs after errors, and archiving asks for confirmation. On the dedicated `/collector/new` page, a successful save resets the photo and name while retaining the market for the next capture. The UI uses the existing authenticated storefront APIs; it does not create a second image dataset.
+Choose **Add a shop** and follow three steps: **Photo** (one JPG or PNG up to 5 MiB, with a crop tool and a size check), **Shop details** (name, market and an optional landmark) and **Place on the road** (optional). A step opens only when the ones before it are complete, and going back keeps what was entered. After saving, choose the next shop on the same road, place the shop, or open the road map. Shops without a road are listed under **Not on the map**. Existing shops can be edited without re-uploading the photo. Unsaved edits prompt before leaving, inputs are kept after errors, and archiving asks for confirmation.
 
 Run `npm run test:ui` for isolated browser checks covering collection filters, image validation, create/edit/archive, map placement, save retries, and mobile layouts. This builds the client and uses a temporary HTTP fixture without accessing `DATABASE_URL`. The runner uses installed Chrome/Edge on Windows; elsewhere install Playwright Chromium (`npx playwright install chromium`) or set `WALKIN_BROWSER_PATH` to a compatible browser executable. QA screenshots are written to the ignored `.tmp/ui/` directory and show sample records only.
 
@@ -142,7 +142,7 @@ On startup, the identity migration copies legacy accounts, links existing sessio
 
 Each road belongs to a business market or shopping area. Its named start is 0 metres. Stand at the start and face the end landmark to identify left and right. Measure each façade from its **first edge** encountered while walking forward and record its width along the road. A storefront at offset 4 m with an 8 m frontage occupies metres 4–12. Offsets are shared by both sides, so opposite shops can overlap longitudinally and gaps can represent passages. For reverse travel, swap sides and use `length_m - offsetM - frontageM` as the new offset. Keep shop signage readable when changing direction.
 
-In the collector form, choose **Map placement → Add a road** or select an existing road. Enter the side, offset and frontage and attach a front-facing JPEG or PNG. Transparent PNGs can be used for isolated façades. Existing catalog records have no inferred placement. Edit one to place it on a road or replace its façade.
+In the third step of **Add a shop**, choose **Add a road that is not listed** or select an existing road. Enter the side, offset and frontage and attach a front-facing JPEG or PNG. Transparent PNGs can be used for isolated façades. Existing catalog records have no inferred placement. Edit one to place it on a road or replace its façade.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -163,9 +163,9 @@ Point the Android client at the same backend as the dashboards. In the standard 
 | POST | `/api/password-reset/confirm` | JSON `token` (the emailed code) and `password`. Sets the password and ends every session, 204. |
 | POST | `/api/mobile/login` | JSON email and password. Returns `accessToken` and ISO `expiresAt` (30 days). HTTP 403 means the email address is not confirmed yet. The ten most recent tokens per account stay valid. |
 | GET | `/api/mobile/me` | Returns the signed-in consumer's ID, email, display name, role and temporary-password flag. Requires a bearer token. |
-| GET | `/api/mobile/storefronts?q=market&limit=50&offset=0` | Returns `items` and `nextOffset` (null at the end). Limit 1–100. |
+| GET | `/api/mobile/storefronts?q=market&limit=50&cursor=…` | Returns `items` and `nextCursor` (null at the end). Limit 1–100. `offset` and `nextOffset` still work for older apps but get slower with depth. |
 | GET | `/api/mobile/storefronts/:id` | Returns id, name, market, landmark, created and photoUrl. |
-| GET | `/api/mobile/storefronts/:id/photo` | Returns JPEG or PNG bytes. Resolve the relative `photoUrl` against the API origin. A null URL means the record has no image. |
+| GET | `/api/mobile/storefronts/:id/photo` | Returns the original JPEG or PNG, or a smaller WebP with `?size=small` or `?size=medium`. Resolve the relative `photoUrl` against the API origin. A null URL means the record has no image. |
 | POST | `/api/mobile/logout` | Send an empty JSON object to revoke the bearer token. |
 
 Send `Authorization: Bearer <accessToken>` on catalog, image and logout requests, including requests made by the Android image loader. Sign in again on HTTP 401. Dashboard writes appear immediately for all signed-in consumers. Archiving removes a storefront and its photo from the feed and detail endpoints. Staff accounts use the separate dashboard login.
@@ -187,12 +187,12 @@ Start a session with `POST /api/login`. Send the returned `walkin_sid` cookie on
 | GET | `/api/admin/collectors` | Collector email, access and invitation state |
 | POST | `/api/admin/collectors` | Send `email` to invite a collector or retry a failed or expired invitation, 201 after SMTP acceptance |
 | PATCH | `/api/admin/collectors/:email` | URL-encode the email and send `{"disabled":true}` or `{"disabled":false}`. Disabling revokes active sessions |
-| GET | `/api/storefronts` | Visible records ordered newest first. Use `?q=market` to search names, markets and landmarks |
+| GET | `/api/storefronts` | One page of visible records: `items`, `nextCursor` (null at the end) and, on the first page, `counts` for the filters. `?q=` searches names, markets and landmarks, `?filter=` is `all`, `photo` or `unmapped`, `?sort=` is `newest`, `oldest` or `name`, `?limit=` is 1–100 (default 24). Pass `?cursor=` from the previous page for the next one. `?road=` returns the shops on one road instead |
 | POST | `/api/storefronts` | Creates a record and returns it with HTTP 201 |
 | GET | `/api/storefronts/:id` | One visible storefront |
 | PUT | `/api/storefronts/:id` | Replace name, market and landmark. The photo and owner are preserved |
 | DELETE | `/api/storefronts/:id` | Archive the record, 204. The database retains the row and underlying photo. Catalog and photo routes hide archived records |
-| GET | `/api/storefronts/:id/photo` | JPEG or PNG image, or HTTP 404 |
+| GET | `/api/storefronts/:id/photo` | Original JPEG or PNG image, or HTTP 404. `?size=small` or `?size=medium` returns a smaller WebP |
 
 Send JSON with required `name` and `market` fields, optional `landmark`, and optional `photo` containing base64 image bytes (5 MiB maximum before encoding). The photo must decode as a JPEG or PNG; it is re-encoded before storage, which removes EXIF data such as GPS position and device details. A collector can record up to 500 storefronts per 24 hours.
 

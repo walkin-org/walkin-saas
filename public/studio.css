@@ -625,3 +625,86 @@ label .field-hint { margin: 7px 0 0; }
 .db-list th { background: transparent; position: static; }
 .db-list td, .db-list td * { color: #5c645f; }
 .db-bar label input { position: static; transform: none; vertical-align: middle; }
+
+/* Workflow bar: the order of work on a page, with the step to do now marked. */
+.guide { margin: 0 0 26px; border: 1px solid var(--border); border-radius: 10px; background: #f8faf8; }
+.guide ol { display: flex; list-style: none; margin: 0; padding: 6px; }
+.guide li { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
+.guide li > .icon { flex: none; width: 13px; height: 13px; margin: 0 4px; color: #a3aea6; }
+.guide li > :is(a,button,div) { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 10px 12px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); text-align: left; text-decoration: none; font-weight: 400; }
+.guide li > :is(a,button):hover { background: #eaf0ec; filter: none; }
+.guide li.active > :is(a,button,div) { background: #fff; box-shadow: 0 0 0 1px #cddad0; }
+.guide-number { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid #cfd8d1; border-radius: 50%; background: #fff; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+.guide .active .guide-number { background: var(--accent); border-color: var(--accent); color: #fff; }
+.guide-text { min-width: 0; }
+.guide-text strong { display: block; font-size: .875rem; font-weight: 600; }
+.guide-text small { display: block; margin-top: 1px; font-size: .8125rem; color: var(--muted); }
+
+/* Add a shop, in three steps. */
+.form-steps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--border); }
+.form-steps button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 64px; padding: 12px 20px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: .9375rem; font-weight: 500; text-align: left; }
+.form-steps li + li { border-left: 1px solid var(--border); }
+.form-steps button:hover { background: #f8faf8; filter: none; }
+.form-steps button small { margin-left: 7px; font-size: .75rem; font-weight: 400; }
+.form-steps .active button { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
+.form-steps .active .guide-number { background: var(--accent); border-color: var(--accent); color: #fff; }
+.form-steps .done:not(.active) .guide-number { background: #e4eee7; border-color: #e4eee7; color: var(--accent); }
+.form-steps .guide-number .icon { width: 14px; height: 14px; stroke-width: 2.2; }
+.step-title { margin: 0 0 20px; font-size: 1.125rem; font-weight: 600; }
+.photo-check { margin: 0 0 20px; padding: 11px 14px; border-radius: 7px; background: #f1f7f2; color: #365941; font-size: .875rem; line-height: 1.5; }
+.photo-check.warn, .placement-warning { background: #fff8e9; color: #74531f; }
+.photo-tips { list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: .875rem; line-height: 1.55; }
+.photo-tips li { padding: 13px 0; border-top: 1px solid var(--border); }
+.photo-tips li:first-child { padding-top: 0; border-top: 0; }
+.photo-tips strong { display: block; color: var(--ink); font-size: .9375rem; font-weight: 550; }
+.details-panel .text-button { margin-bottom: 10px; }
+.details-panel select { display: block; width: 100%; margin-top: 8px; }
+.placement-fields { margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--border); }
+.placement-warning { margin: 0 0 16px; padding: 10px 14px; border-radius: 7px; font-size: .875rem; line-height: 1.5; }
+.placement-fields .field-hint { margin: -8px 0 16px; }
+.side-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
+.side-choice legend { padding: 0; margin-bottom: 9px; font-size: .875rem; font-weight: 500; line-height: 1.5; }
+.details-panel .side-choice label { display: flex; align-items: center; gap: 10px; min-height: 46px; margin: 0; padding: 0 14px; border: 1px solid #d8dfd8; border-radius: 7px; cursor: pointer; }
+.details-panel .side-choice label:has(:checked) { border-color: var(--accent); background: #f1f7f2; box-shadow: inset 0 0 0 1px var(--accent); }
+.details-panel .side-choice input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.field-pair { align-items: end; }
+.road-line { margin: 4px 0 0; }
+.road-lane { display: grid; grid-template-columns: 38px minmax(0,1fr); align-items: center; gap: 6px; }
+.road-lane-name { font-size: .75rem; color: var(--muted); }
+.road-lane-shops { position: relative; height: 34px; background: #f3f6f3; overflow: hidden; }
+.road-shop { position: absolute; top: 6px; bottom: 6px; min-width: 3px; border-radius: 3px; background: #b9c7bd; box-shadow: 0 0 0 1px #fff; }
+.road-shop.is-current { background: var(--accent); }
+.road-surface { display: flex; justify-content: space-between; gap: 10px; margin-left: 44px; padding: 7px 10px; background: #4b534e; color: #fff; font-size: .75rem; }
+.road-surface span:nth-child(2) { color: #c4cdc7; white-space: nowrap; }
+.road-line figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 12px 0 0 44px; font-size: .75rem; color: var(--muted); }
+.road-key { width: 12px; height: 12px; border-radius: 3px; background: #b9c7bd; }
+.road-key.is-current { background: var(--accent); }
+.road-key + .road-key, .road-line figcaption .road-key:last-of-type { margin-left: 8px; }
+
+.shop-saved { max-width: 640px; padding: 40px 0; }
+.saved-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #e4eee7; color: var(--accent); }
+.shop-saved h2 { margin: 18px 0 8px; font-size: 1.375rem; overflow-wrap: anywhere; }
+.shop-saved h2:focus-visible, .capture-form h2:focus-visible { outline: none; }
+.shop-saved p { margin: 0 0 24px; color: var(--muted); line-height: 1.6; }
+.saved-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.saved-actions a { padding: 11px 16px; border: 1px solid transparent; border-radius: 6px; font-size: .88rem; font-weight: 650; text-decoration: none; }
+.saved-actions a.secondary { border-color: #d8ded9; }
+
+/* Menu grouped by job. */
+.sidebar nav { gap: 0; }
+.nav-group { display: grid; gap: 4px; }
+.nav-group .workspace-label { padding: 20px 12px 7px; }
+@media(min-width:741px) { .shell.collapsed .nav-group .workspace-label { padding: 0; margin: 8px 8px 6px; } }
+@media(max-width:1100px) { .guide li > :is(a,button,div) { padding-inline: 8px; gap: 9px; } }
+@media(max-width:900px) {
+  .guide ol { flex-direction: column; }
+  .guide li > .icon { display: none; }
+  .guide li > :is(a,button,div) { min-height: 48px; }
+  .guide-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+}
+@media(max-width:560px) {
+  .form-steps button { flex-direction: column; justify-content: center; gap: 6px; min-height: 74px; padding: 10px 4px; font-size: .8125rem; text-align: center; }
+  .form-steps button small { display: none; }
+  .saved-actions > * { width: 100%; justify-content: center; text-align: center; }
+}
+@media(max-width:1030px) { .photo-panel.is-small .photo-dropzone.has-preview { min-height: 0; height: 170px; aspect-ratio: auto; } }

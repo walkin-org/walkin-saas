@@ -1,3 +1,4 @@
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -42,7 +43,7 @@ export async function openTestEngine(t) {
 
   const module = process.env.WALKIN_TEST_PGLITE_MODULE ? pathToFileURL(resolve(process.env.WALKIN_TEST_PGLITE_MODULE)).href : '@electric-sql/pglite';
   const { PGlite } = await import(module);
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { pg_trgm } });
   t.after(() => db.close());
   return {
     query: async (sql, values) => values ? db.query(sql, values) : (await db.exec(sql)).at(-1),

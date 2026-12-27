@@ -96,6 +96,17 @@ export async function accessController(db) {
   const refund = key => db.run('UPDATE auth_throttle SET count=greatest(count-1,0) WHERE key=$1', [key]);
   const clear = key => db.run('DELETE FROM auth_throttle WHERE key=$1', [key]);
 
+  // A network that signed in to an account within the last 30 days has its own failure count for
+  // that account, so strangers guessing its password cannot lock the owner out. Networks never
+  // seen before share one count, which still stops guessing spread over many addresses.
+  const knownKey = (req, email) => 'known:' + email + ':' + clientKey(req);
+  async function accountLimit(req, email) {
+    const known = await db.run('SELECT 1 FROM auth_throttle WHERE key=$1 AND until>$2', [knownKey(req, email), now()]);
+    return 'account:' + email + (known.length ? ':' + clientKey(req) : '');
+  }
+  const remember = (req, email) => db.run(`INSERT INTO auth_throttle (key,count,until) VALUES ($1,0,$2)
+    ON CONFLICT (key) DO UPDATE SET until=excluded.until`, [knownKey(req, email), new Date(Date.now() + 30 * 86400000).toISOString()]);
+
   function record(req, action, actor, target = '', outcome = '') {
     return db.run('INSERT INTO audit_log (at,actor,action,target,outcome,ip) VALUES ($1,$2,$3,$4,$5,$6)',
       [now(), String(actor || 'unknown').slice(0, 254), action, String(target).slice(0, 300), String(outcome).slice(0, 80), clientKey(req)])
@@ -171,9 +182,9 @@ export async function accessController(db) {
       const email = String(req.body?.email || '').trim().toLowerCase();
       const password = req.body?.password;
       const network = (mobile ? 'mobile:' : 'staff:') + clientKey(req);
-      const target = validEmail(email) ? 'account:' + email : null;
-      // Two independent limits: failures from one network, and failures against one account
-      // from anywhere. A successful sign-in to another account does not reset either.
+      const target = validEmail(email) ? await accountLimit(req, email) : null;
+      // Two independent limits: failures from one network, and failures against one account.
+      // A successful sign-in to another account does not reset either.
       if (!(await attempt(network, 25)) || (target && !(await attempt(target, 20)))) {
         record(req, 'login.blocked', email, mobile ? 'mobile' : 'staff');
         return fail(res,429,'Too many attempts. Try again in ten minutes.');
@@ -212,10 +223,12 @@ export async function accessController(db) {
           return true;
         });
         if (!issued) return fail(res,401,'Credentials changed. Sign in again.');
+        await remember(req, user.email);
         record(req, 'login.success', user.email, 'mobile');
         return res.json({accessToken,expiresAt});
       }
       await issue(req,res,user);
+      await remember(req, user.email);
       record(req, 'login.success', user.email, 'staff');
       res.json(identity(user));
   }

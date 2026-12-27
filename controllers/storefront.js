@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-import { storefrontFields } from '../models/catalog.js';
-import { storefrontPhotos } from '../config/photos.js';
+import { decodeCursor, listOptions, storefrontFields } from '../models/catalog.js';
+import { photoSizes, resizePhoto, storefrontPhotos } from '../config/photos.js';
 
 // The upload is fully decoded and re-encoded: only a real JPEG or PNG is stored, and the
 // stored copy carries no EXIF data (GPS position, device details) or trailing payload.
@@ -35,16 +35,45 @@ export function storefrontController(catalog, photos = storefrontPhotos()) {
   return {
     detail: (req,res) => res.json(req.storefront),
     async list(req,res) {
-      const q = req.query.q ?? '';
+      const {q = '',filter = 'all',sort = 'newest',limit = '24',cursor,road} = req.query;
+      const owner = req.user.role === 'collector' ? req.user.id : null;
       if (typeof q !== 'string' || q.length > 300) return res.status(400).json({error:'Search must be up to 300 characters.'});
-      res.json(await catalog.list(req.user.role === 'collector' ? req.user.id : null,q.trim()));
+      if (road !== undefined) {
+        if (typeof road !== 'string') return res.status(400).json({error:'Choose one road.'});
+        return res.json({items:await catalog.onRoad(road,owner)});
+      }
+      const after = cursor === undefined ? null : decodeCursor(cursor);
+      if (!listOptions.filters.includes(filter) || !listOptions.sorts.includes(sort) || (cursor !== undefined && !after) ||
+          typeof limit !== 'string' || !/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > 100) {
+        return res.status(400).json({error:'Use a listed filter and sort, a limit of 1–100 and the cursor from the previous page.'});
+      }
+      const page = catalog.page({owner,query:q.trim(),filter,sort,limit:Number(limit),after});
+      // The totals on the filter tabs only change with the first page.
+      const [result,counts] = await Promise.all([page,after ? null : catalog.counts(owner)]);
+      res.json(counts ? {...result,counts} : result);
     },
     async photo(req,res) {
-      const photo = await catalog.photo(req.params.id);
+      const {size} = req.query;
+      if (size !== undefined && !(typeof size === 'string' && Object.hasOwn(photoSizes,size))) return res.status(400).json({error:'Use size=small or size=medium, or leave it out for the original.'});
+      const {id} = req.params;
+      const photo = await catalog.photo(id);
       if (!photo) return res.status(404).json({error:'No photo.'});
-      if (!photo.photo_key) return res.type(photo.mime).send(Buffer.from(photo.photo_bytes));
+      // The browser may keep a photo but asks again before each use, so an archived or deleted
+      // photo, or an ended session, takes effect at once. An unchanged photo is not sent again.
+      res.set('Cache-Control','private, no-cache');
+      const key = photo.photo_key;
+      if (!key) {
+        const bytes = Buffer.from(photo.photo_bytes);
+        return size ? res.type('image/webp').send(await resizePhoto(bytes,size)) : res.type(photo.mime).send(bytes);
+      }
       if (!photos) return res.status(503).json({error:'Photo storage is not configured.'});
-      res.type(photo.mime).send(await photos.get(photo.photo_key));
+      // A stored photo never changes: a replacement gets a new key.
+      const tag = '"'+key.slice(12)+'-'+(size ?? 'original')+'"';
+      const send = (mime,bytes) => res.set('ETag',tag).type(mime).send(bytes);
+      if (req.get('If-None-Match') === tag) return res.set('ETag',tag).status(304).end();
+      if (!size) return send(photo.mime,await photos.get(key));
+      const stillUsed = async () => (await catalog.run('SELECT photo_key FROM storefronts WHERE id=$1',[id]))[0]?.photo_key === key;
+      send('image/webp',await photos.copy(key,size,stillUsed));
     },
     async update(req,res) {
       const {name,market,landmark} = req.details;
