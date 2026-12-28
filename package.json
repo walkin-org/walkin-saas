@@ -21,6 +21,7 @@
     "test:strip": "node test-support/road-strip-browser.mjs",
     "test:map": "node test-support/road-map-browser.mjs",
     "test:database": "node test-support/database-browser.mjs",
+    "test:collectors": "node test-support/collectors-browser.mjs",
     "test:ui": "node test-support/dashboard-browser.mjs"
   },
   "dependencies": {

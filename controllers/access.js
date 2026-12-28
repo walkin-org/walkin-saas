@@ -150,6 +150,25 @@ export async function accessController(db) {
   }
   // At most five messages an hour to one address, so the API cannot be used to flood a mailbox.
   const mayMail = email => attempt('mail:' + email, 5, hour);
+  // null clears the name; false means it is not usable.
+  const personName = value => typeof value !== 'string' || value.trim().length > 120 ? false : value.trim() || null;
+  async function newInvitation() {
+    const password = token();
+    return { password, credential: await hash(password), expires: new Date(Date.now()+86400000).toISOString() };
+  }
+  // Records the outcome only while this invitation is still the current one.
+  async function deliver(email, { password, credential }) {
+    try {
+      await mail.sendMail({ from: env.MAIL_FROM, to: email, subject: 'Your Walkin collector account',
+        text: ['Sign in to Walkin to record storefronts.',env.APP_URL,'Login ID: '+email,'Temporary password: '+password,'This password expires in 24 hours. Choose your own password on first sign-in.'].join('\n') });
+    } catch (error) {
+      console.error('Email delivery failed: ' + error.message);
+      await db.run("UPDATE users SET delivery='failed', expires=$1 WHERE email=$2 AND hash=$3",[now(),email,credential]);
+      return false;
+    }
+    await db.run("UPDATE users SET delivery='sent' WHERE email=$1 AND hash=$2",[email,credential]);
+    return true;
+  }
   async function mailVerification(user) {
     if (!(await mayMail(user.email))) return;
     const value = await emailToken(user, 'verify', 1440);
@@ -236,7 +255,9 @@ export async function accessController(db) {
   return {
     authenticate: requireSession({ find, cookie }),
     me: (req,res) => res.json(identity(req.user)),
-    listCollectors: async (_req,res) => res.json(await db.run("SELECT id,email,display_name,temporary,expires,delivery,disabled FROM users WHERE role='collector' ORDER BY email",[])),
+    listCollectors: async (_req,res) => res.json(await db.run(`SELECT id,email,display_name,temporary,expires,delivery,disabled,created_at,
+      (SELECT count(*)::integer FROM storefronts WHERE owner_user_id=users.id) AS shops
+      FROM users WHERE role='collector' ORDER BY email`,[])),
     login: (req,res) => signIn(req,res,false),
     mobileLogin: (req,res) => signIn(req,res,true),
     async registerConsumer(req,res) {
@@ -397,38 +418,102 @@ export async function accessController(db) {
       record(req, 'password.changed', req.user.email);
       res.sendStatus(204);
     },
+    // Changes the name, access or (before the first sign-in) the address of a collector.
     async updateCollector(req,res) {
       const email = req.params.email.toLowerCase();
-      if (typeof req.body?.disabled !== 'boolean') return fail(res,400,'Provide a boolean disabled value.');
-      const updated = await db.run("UPDATE users SET disabled=$1 WHERE email=$2 AND role='collector' RETURNING id,email,disabled",[Number(req.body.disabled),email]);
-      if (!updated.length) return fail(res,404,'Collector not found.');
-      // Deleting the rows means re-enabling the account never brings an old session back.
-      if (req.body.disabled) await db.run('DELETE FROM staff_sessions WHERE user_id=$1',[updated[0].id]);
-      res.json({ email: updated[0].email, disabled: updated[0].disabled });
+      const body = req.body || {};
+      const known = ['disabled','displayName','email'].filter(key => body[key] !== undefined);
+      if (!known.length) return fail(res,400,'Provide disabled, displayName or email.');
+      if (body.disabled !== undefined && typeof body.disabled !== 'boolean') return fail(res,400,'Provide a boolean disabled value.');
+      const name = body.displayName === undefined ? undefined : personName(body.displayName);
+      if (name === false) return fail(res,400,'Enter a name of up to 120 characters.');
+      const next = body.email === undefined ? email : String(body.email).trim().toLowerCase();
+      if (!validEmail(next)) return fail(res,400,'Enter one valid email address.');
+      const moving = next !== email;
+      if (moving && body.disabled !== undefined) return fail(res,400,'Change the address and the access separately.');
+      if (moving && (!mail || !env.APP_URL)) return fail(res,503,'Set SMTP_HOST, MAIL_FROM and APP_URL to send invitations.');
+      const collector = await account(email);
+      if (!collector || collector.role !== 'collector') return fail(res,404,'Collector not found.');
+      if (moving) {
+        // The address is the login and was proven by the invitation, so it is fixed once they join.
+        if (!collector.temporary || collector.disabled) return fail(res,409,'The email can only be changed while an invitation is waiting.');
+        if (await account(next)) return fail(res,409,'That email already has an account.');
+        if (!(await mayMail(next))) return fail(res,429,'Too many emails to this address. Try again in an hour.');
+      }
+      const invitation = moving ? await newInvitation() : null;
+      let updated;
+      try {
+        updated = await db.transaction(async run => {
+          const args = [collector.id], sets = [];
+          const set = (column, value) => { args.push(value); sets.push(column+'=$'+args.length); };
+          if (body.disabled !== undefined) set('disabled',Number(body.disabled));
+          if (name !== undefined) set('display_name',name);
+          if (moving) { set('email',next); set('hash',invitation.credential); set('expires',invitation.expires); set('delivery','sending'); }
+          const rows = await run('UPDATE users SET '+sets.join(',')+" WHERE id=$1 AND role='collector'"+(moving ? ' AND temporary=1 AND disabled=0' : '')+' RETURNING id,email,display_name,disabled',args);
+          if (!rows.length) return null;
+          // Deleting the rows means re-enabling the account never brings an old session back.
+          if (body.disabled || moving) await run('DELETE FROM staff_sessions WHERE user_id=$1',[collector.id]);
+          // A road can be assigned before the first sign-in, which creates the matching survey profile.
+          if (moving) await run('UPDATE walkin.users SET email=$1 WHERE id=$2',[next,collector.id]);
+          if (name) await run('UPDATE walkin.users SET display_name=$1 WHERE id=$2',[name,collector.id]);
+          return rows[0];
+        });
+      } catch (error) {
+        if (error.code === '23505') return fail(res,409,'That email already has an account.');
+        throw error;
+      }
+      if (!updated) return fail(res,409,'This collector just changed. Refresh and try again.');
+      if (moving && !(await deliver(next,invitation))) return fail(res,502,'The address was changed, but the email could not be delivered. Send the invitation again.');
+      res.json({ email: updated.email, displayName: updated.display_name, disabled: updated.disabled });
     },
     async invite(req,res) {
       const email = String(req.body?.email || '').trim().toLowerCase();
       if (!validEmail(email)) return fail(res,400,'Enter one valid email address.');
+      const name = req.body.displayName === undefined ? null : personName(req.body.displayName);
+      if (name === false) return fail(res,400,'Enter a name of up to 120 characters.');
       if (!mail || !env.APP_URL) return fail(res,503,'Set SMTP_HOST, MAIL_FROM and APP_URL to send invitations.');
-      const password = token();
-      const credential = await hash(password);
-      const expires = new Date(Date.now()+86400000).toISOString();
+      const invitation = await newInvitation();
       const time = now();
-      const claimed = await db.run(`INSERT INTO users (email,role,hash,temporary,expires,delivery,id,created_at,email_verified)
-        VALUES ($1,'collector',$2,1,$3,'sending',$4,$5,1) ON CONFLICT(email) DO UPDATE SET
-        hash=excluded.hash, expires=excluded.expires, delivery='sending'
+      const claimed = await db.run(`INSERT INTO users (email,role,hash,temporary,expires,delivery,id,created_at,email_verified,display_name)
+        VALUES ($1,'collector',$2,1,$3,'sending',$4,$5,1,$7) ON CONFLICT(email) DO UPDATE SET
+        hash=excluded.hash, expires=excluded.expires, delivery='sending', display_name=coalesce(excluded.display_name,users.display_name)
         WHERE users.role='collector' AND users.disabled=0 AND users.temporary=1 AND (users.delivery='failed' OR users.expires <= $6)
-        RETURNING email`,[email,credential,expires,randomUUID(),time,time]);
+        RETURNING email`,[email,invitation.credential,invitation.expires,randomUUID(),time,time,name]);
       if (!claimed.length) return fail(res,409,'An active account or current invitation already exists.');
-      try {
-        await mail.sendMail({ from: env.MAIL_FROM, to: email, subject: 'Your Walkin collector account',
-          text: ['Sign in to Walkin to record storefronts.',env.APP_URL,'Login ID: '+email,'Temporary password: '+password,'This password expires in 24 hours. Choose your own password on first sign-in.'].join('\n') });
-      } catch {
-        await db.run("UPDATE users SET delivery='failed', expires=$1 WHERE email=$2 AND hash=$3",[time,email,credential]);
-        return fail(res,502,'Email delivery failed. Check SMTP settings and retry the invitation.');
-      }
-      await db.run("UPDATE users SET delivery='sent' WHERE email=$1 AND hash=$2",[email,credential]);
+      if (!(await deliver(email,invitation))) return fail(res,502,'Email delivery failed. Check the address and SMTP settings, then send the invitation again.');
       res.status(201).json({ email, delivery: 'sent' });
+    },
+    // Replaces a waiting invitation, whatever its state: the earlier password stops working.
+    async resendInvitation(req,res) {
+      const email = req.params.email.toLowerCase();
+      if (!mail || !env.APP_URL) return fail(res,503,'Set SMTP_HOST, MAIL_FROM and APP_URL to send invitations.');
+      const collector = await account(email);
+      if (!collector || collector.role !== 'collector') return fail(res,404,'Collector not found.');
+      if (!collector.temporary || collector.disabled) return fail(res,409,'There is no invitation waiting for this collector.');
+      if (!(await mayMail(email))) return fail(res,429,'Too many emails to this address. Try again in an hour.');
+      const invitation = await newInvitation();
+      const claimed = await db.run("UPDATE users SET hash=$1,expires=$2,delivery='sending' WHERE id=$3 AND hash=$4 AND temporary=1 AND disabled=0 RETURNING id",[invitation.credential,invitation.expires,collector.id,collector.hash]);
+      if (!claimed.length) return fail(res,409,'This collector just changed. Refresh and try again.');
+      await db.run('DELETE FROM staff_sessions WHERE user_id=$1',[collector.id]);
+      if (!(await deliver(email,invitation))) return fail(res,502,'Email delivery failed. Check the address and SMTP settings, then send the invitation again.');
+      res.json({ email, delivery: 'sent' });
+    },
+    // Removes an invitation or a collector without work. Shops, submissions and survey history
+    // reference their collector, so the database refuses and nothing is changed.
+    async removeCollector(req,res) {
+      const collector = await account(req.params.email.toLowerCase());
+      if (!collector || collector.role !== 'collector') return fail(res,404,'Collector not found.');
+      try {
+        await db.transaction(async run => {
+          await run('DELETE FROM walkin.staff_scopes WHERE user_id=$1',[collector.id]);
+          await run('DELETE FROM walkin.users WHERE id=$1',[collector.id]);
+          await run("DELETE FROM users WHERE id=$1 AND role='collector'",[collector.id]);
+        });
+      } catch (error) {
+        if (error.code === '23503') return fail(res,409,'This collector has shops or road surveys that must keep their owner. Turn off their access instead.');
+        throw error;
+      }
+      res.sendStatus(204);
     },
     // Records every administrator change (who, what, result, from where) in audit_log.
     auditMutations(req,res,next) {

@@ -708,3 +708,25 @@ label .field-hint { margin: 7px 0 0; }
   .saved-actions > * { width: 100%; justify-content: center; text-align: center; }
 }
 @media(max-width:1030px) { .photo-panel.is-small .photo-dropzone.has-preview { min-height: 0; height: 170px; aspect-ratio: auto; } }
+
+/* Collectors: one row per person with their status and actions. */
+.team-toolbar { margin-bottom: 0; }
+.team-list { list-style: none; margin: 0; padding: 0; }
+.team-list li { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) 245px; align-items: center; gap: 12px 24px; padding: 18px 0; border-bottom: 1px solid var(--border); }
+.team-person strong, .team-person span { display: block; overflow-wrap: anywhere; }
+.team-person strong { font-size: .9375rem; font-weight: 600; }
+.team-person span { margin-top: 2px; font-size: .875rem; color: var(--muted); }
+.team-status small { display: block; margin-top: 6px; font-size: .8125rem; line-height: 1.5; color: var(--muted); }
+.team-badge { display: inline-block; padding: 2px 9px; border-radius: 5px; background: #eef1ee; color: #56615a; font-size: .8125rem; font-weight: 550; line-height: 1.6; }
+.team-badge.active { background: #e4eee7; color: var(--accent); }
+.team-badge.invited { background: #e9eff6; color: #2f5276; }
+.team-badge.attention { background: #fff3d6; color: #74531f; }
+.team-actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+.team-actions .secondary { font-size: .875rem; }
+.team-actions .remove { color: #984b3d; }
+.team-form label { display: block; margin: 0 0 16px; font-size: .875rem; font-weight: 550; }
+.team-form input { display: block; width: 100%; margin-top: 7px; }
+.team-form input:disabled { background: #f3f5f3; color: var(--muted); }
+.confirm-dialog h2 { overflow-wrap: anywhere; }
+@media(max-width:1100px) { .team-list li { grid-template-columns: minmax(0,1fr) auto; } .team-status { grid-row: 2; grid-column: 1 / -1; } }
+@media(max-width:620px) { .team-list li { grid-template-columns: minmax(0,1fr); } .team-status { grid-row: auto; } .team-actions { justify-content: flex-start; } }

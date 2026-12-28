@@ -186,7 +186,9 @@ Start a session with `POST /api/login`. Send the returned `walkin_sid` cookie on
 | GET | `/api/admin/logs` | Latest 200 requests, newest first. Add `?errors=true` for HTTP 4xx and 5xx |
 | GET | `/api/admin/collectors` | Collector email, access and invitation state |
 | POST | `/api/admin/collectors` | Send `email` to invite a collector or retry a failed or expired invitation, 201 after SMTP acceptance |
-| PATCH | `/api/admin/collectors/:email` | URL-encode the email and send `{"disabled":true}` or `{"disabled":false}`. Disabling revokes active sessions |
+| PATCH | `/api/admin/collectors/:email` | URL-encode the email. Send `disabled` (true ends active sessions), `displayName`, or, while an invitation is waiting, a new `email`, which sends a new invitation there |
+| DELETE | `/api/admin/collectors/:email` | Remove an invitation or a collector. Returns 409 when shops or road surveys belong to them; disable access instead |
+| POST | `/api/admin/collectors/:email/invitation` | Send a waiting invitation again. The earlier temporary password stops working |
 | GET | `/api/storefronts` | One page of visible records: `items`, `nextCursor` (null at the end) and, on the first page, `counts` for the filters. `?q=` searches names, markets and landmarks, `?filter=` is `all`, `photo` or `unmapped`, `?sort=` is `newest`, `oldest` or `name`, `?limit=` is 1–100 (default 24). Pass `?cursor=` from the previous page for the next one. `?road=` returns the shops on one road instead |
 | POST | `/api/storefronts` | Creates a record and returns it with HTTP 201 |
 | GET | `/api/storefronts/:id` | One visible storefront |

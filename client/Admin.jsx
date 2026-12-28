@@ -2,34 +2,8 @@ import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { Catalog } from './Catalog.jsx';
 import { DashboardLoading } from './Loading.jsx';
+import { Team } from './Team.jsx';
 
-function Team({ users, refresh }) {
-  const [inviting,setInviting] = useState(false);
-  const [message,setMessage] = useState('');
-  const [busy,setBusy] = useState(false);
-  async function action(email, disabled) {
-    setBusy(true); setMessage('');
-    try {
-      if (disabled === undefined) {
-        await api('admin/collectors','POST',{email}); setMessage('Invitation sent to '+email+'.'); setInviting(false);
-      } else {
-        await api('admin/collectors/'+encodeURIComponent(email),'PATCH',{disabled}); setMessage('Access updated.');
-      }
-    } catch (e) {setMessage(e.message);}
-    finally {setBusy(false); refresh();}
-  }
-  return <><div className="pagehead"><h1>Collectors</h1><button disabled={busy} aria-expanded={inviting} onClick={() => setInviting(!inviting)}>{inviting ? 'Cancel' : 'Invite collector'}</button></div>
-  {inviting && <section className="single"><form onSubmit={e => {
-    e.preventDefault(); action(new FormData(e.currentTarget).get('email'));
-  }}><label>Email address<input autoFocus name="email" type="email" required /></label><button disabled={busy}>Send invitation</button></form></section>}
-  <output role="status">{message}</output><section className="directory">{users.length === 0 && <p className="empty">No collectors yet.</p>}{users.map(u => {
-    const expired = u.temporary && Date.parse(u.expires) <= Date.now();
-    const status = u.disabled ? 'Disabled' : !u.temporary ? 'Active' : u.delivery === 'failed' ? 'Email failed' : expired ? 'Expired' : u.delivery === 'sent' ? 'Invited' : 'Sending';
-    return <article key={u.email}><div className="record-info"><b>{u.email}</b><p>{status}</p></div><div className="actions">
-      {!u.disabled && (expired || u.delivery === 'failed') ? <button disabled={busy} onClick={() => action(u.email)}>Retry invitation</button> : null}
-      <button className="quiet" disabled={busy} onClick={() => action(u.email,!u.disabled)}>{u.disabled ? 'Enable access' : 'Disable access'}</button></div></article>;
-  })}</section></>;
-}
 function RequestLog({logs}) {
   const [errors,setErrors] = useState(false);
   const visible = errors ? logs.filter(row => row.status >= 400) : logs;

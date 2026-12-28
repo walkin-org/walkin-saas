@@ -81,6 +81,8 @@ export async function apiRoutes(catalog, report) {
   router.get('/admin/collectors', access.listCollectors);
   router.post('/admin/collectors', json, access.invite);
   router.patch('/admin/collectors/:email', json, access.updateCollector);
+  router.delete('/admin/collectors/:email', access.removeCollector);
+  router.post('/admin/collectors/:email/invitation', json, access.resendInvitation);
   router.delete('/admin/storefronts/:storefront', storefront.remove);
 
   router.param('id', loadStorefront(catalog));

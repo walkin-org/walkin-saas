@@ -24,10 +24,12 @@ function legacyDocumentation() {
   staff('get','/admin/logs','Recent request logs',{parameters:[queryParameter('errors',bool)],response:{type:'array',items:{type:'object'}}});
   staff('get','/admin/audit','Security audit trail, newest first',{parameters:[queryParameter('limit',{type:'integer',minimum:1,maximum:500,default:100}),queryParameter('offset',{type:'integer',minimum:0})],response:{type:'array',items:{type:'object'}}});
   staff('get','/admin/collectors','List collectors',{response:{type:'array',items:{type:'object'}}});
-  staff('post','/admin/collectors','Email a collector invitation (requires SMTP)',{body:object({email:credentials.properties.email},['email']),status:201,response:{type:'object'}});
-  staff('patch','/admin/collectors/:email','Enable or disable a collector',{body:object({disabled:bool},['disabled']),response:{type:'object'}});
+  staff('post','/admin/collectors','Email a collector invitation (requires SMTP)',{body:object({email:credentials.properties.email,displayName:str(120)},['email']),status:201,response:{type:'object'}});
+  staff('patch','/admin/collectors/:email','Change name or access; a new email moves a waiting invitation',{body:object({disabled:bool,displayName:str(120,{minLength:0}),email:credentials.properties.email}),response:{type:'object'}});
+  staff('delete','/admin/collectors/:email','Remove an invitation, or a collector without shops or surveys',{status:204});
+  staff('post','/admin/collectors/:email/invitation','Send a waiting invitation again with a new password',{body:object({}),response:{type:'object'}});
   // Email is the one non-UUID staff path identifier.
-  contract.paths['/api/admin/collectors/{email}'].patch.parameters[0].schema={type:'string',format:'email'};
+  for(const [path,method] of [['','patch'],['','delete'],['/invitation','post']]) contract.paths['/api/admin/collectors/{email}'+path][method].parameters[0].schema={type:'string',format:'email'};
   const placement=nullable(object({roadId:str(100),side:choice('left','right'),offsetM:num(0,1000000),frontageM:num(0.01,1000000)},['roadId','side','offsetM','frontageM']));
   const storefront=object({name:str(120),market:str(120),landmark:str(300,{minLength:0}),photo:str(7000000,{description:'Base64 JPEG/PNG bytes, at most 5 MiB decoded.'}),placement},['name','market']);
   for(const [method,path,summary,options] of [
