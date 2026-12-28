@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { createMailer } from '../config/mail.js';
+import { alreadyRegistered, collectorInvitation, confirmEmail, passwordReset } from '../config/emails.js';
 import { requireSession } from '../middlewares/access.js';
 import { clientKey } from '../middlewares/limits.js';
 
@@ -156,11 +157,11 @@ export async function accessController(db) {
     const password = token();
     return { password, credential: await hash(password), expires: new Date(Date.now()+86400000).toISOString() };
   }
+  const send = (to, content) => mail.sendMail({ from: env.MAIL_FROM, to, ...content });
   // Records the outcome only while this invitation is still the current one.
-  async function deliver(email, { password, credential }) {
+  async function deliver(email, { password, credential }, name) {
     try {
-      await mail.sendMail({ from: env.MAIL_FROM, to: email, subject: 'Your Walkin collector account',
-        text: ['Sign in to Walkin to record storefronts.',env.APP_URL,'Login ID: '+email,'Temporary password: '+password,'This password expires in 24 hours. Choose your own password on first sign-in.'].join('\n') });
+      await send(email, collectorInvitation({ name, email, password, url: appUrl }));
     } catch (error) {
       console.error('Email delivery failed: ' + error.message);
       await db.run("UPDATE users SET delivery='failed', expires=$1 WHERE email=$2 AND hash=$3",[now(),email,credential]);
@@ -172,22 +173,16 @@ export async function accessController(db) {
   async function mailVerification(user) {
     if (!(await mayMail(user.email))) return;
     const value = await emailToken(user, 'verify', 1440);
-    await mail.sendMail({ from: env.MAIL_FROM, to: user.email, subject: 'Confirm your Walkin email address',
-      text: ['Confirm this email address to finish creating your Walkin account:', appUrl + '/api/verify-email?token=' + value,
-        'The link expires in 24 hours. If you did not create a Walkin account, ignore this message and nothing will happen.'].join('\n') });
+    await send(user.email, confirmEmail({ url: appUrl + '/api/verify-email?token=' + value }));
   }
   async function mailExisting(user) {
     if (!(await mayMail(user.email))) return;
-    await mail.sendMail({ from: env.MAIL_FROM, to: user.email, subject: 'Your Walkin account',
-      text: ['Someone tried to create a Walkin account with this email address, but you already have one.',
-        'If this was you, sign in as usual, or use "Forgot password" to choose a new password.', 'If it was not you, no action is needed.'].join('\n') });
+    await send(user.email, alreadyRegistered({ url: appUrl }));
   }
   async function mailReset(user) {
     if (!(await mayMail(user.email))) return;
     const value = await emailToken(user, 'reset', 60);
-    await mail.sendMail({ from: env.MAIL_FROM, to: user.email, subject: 'Reset your Walkin password',
-      text: ['Use this link to choose a new Walkin password:', appUrl + '/#reset=' + value, 'Or enter this reset code in the app: ' + value,
-        'The code expires in one hour and works once. If you did not ask for it, ignore this message; your password is unchanged.'].join('\n') });
+    await send(user.email, passwordReset({ url: appUrl + '/#reset=' + value, code: value }));
   }
   async function verifyEmail(value) {
     if (typeof value !== 'string' || !tokenPattern.test(value)) return false;
@@ -463,7 +458,7 @@ export async function accessController(db) {
         throw error;
       }
       if (!updated) return fail(res,409,'This collector just changed. Refresh and try again.');
-      if (moving && !(await deliver(next,invitation))) return fail(res,502,'The address was changed, but the email could not be delivered. Send the invitation again.');
+      if (moving && !(await deliver(next,invitation,updated.display_name))) return fail(res,502,'The address was changed, but the email could not be delivered. Send the invitation again.');
       res.json({ email: updated.email, displayName: updated.display_name, disabled: updated.disabled });
     },
     async invite(req,res) {
@@ -478,9 +473,9 @@ export async function accessController(db) {
         VALUES ($1,'collector',$2,1,$3,'sending',$4,$5,1,$7) ON CONFLICT(email) DO UPDATE SET
         hash=excluded.hash, expires=excluded.expires, delivery='sending', display_name=coalesce(excluded.display_name,users.display_name)
         WHERE users.role='collector' AND users.disabled=0 AND users.temporary=1 AND (users.delivery='failed' OR users.expires <= $6)
-        RETURNING email`,[email,invitation.credential,invitation.expires,randomUUID(),time,time,name]);
+        RETURNING display_name`,[email,invitation.credential,invitation.expires,randomUUID(),time,time,name]);
       if (!claimed.length) return fail(res,409,'An active account or current invitation already exists.');
-      if (!(await deliver(email,invitation))) return fail(res,502,'Email delivery failed. Check the address and SMTP settings, then send the invitation again.');
+      if (!(await deliver(email,invitation,claimed[0].display_name))) return fail(res,502,'Email delivery failed. Check the address and SMTP settings, then send the invitation again.');
       res.status(201).json({ email, delivery: 'sent' });
     },
     // Replaces a waiting invitation, whatever its state: the earlier password stops working.
@@ -495,7 +490,7 @@ export async function accessController(db) {
       const claimed = await db.run("UPDATE users SET hash=$1,expires=$2,delivery='sending' WHERE id=$3 AND hash=$4 AND temporary=1 AND disabled=0 RETURNING id",[invitation.credential,invitation.expires,collector.id,collector.hash]);
       if (!claimed.length) return fail(res,409,'This collector just changed. Refresh and try again.');
       await db.run('DELETE FROM staff_sessions WHERE user_id=$1',[collector.id]);
-      if (!(await deliver(email,invitation))) return fail(res,502,'Email delivery failed. Check the address and SMTP settings, then send the invitation again.');
+      if (!(await deliver(email,invitation,collector.display_name))) return fail(res,502,'Email delivery failed. Check the address and SMTP settings, then send the invitation again.');
       res.json({ email, delivery: 'sent' });
     },
     // Removes an invitation or a collector without work. Shops, submissions and survey history

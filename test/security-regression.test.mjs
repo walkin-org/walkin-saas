@@ -290,7 +290,7 @@ test('audit findings stay fixed', async t => {
       const unknown=await call('POST','/api/password-reset',{email:'nobody@example.test'},{},origin);
       const known=await call('POST','/api/password-reset',{email},{},origin);
       assert.deepEqual([unknown.status,unknown.body],[202,known.body]);
-      const code=await mailed(email,/reset code in the app: ([\w-]{32})/);
+      const code=await mailed(email,/Reset code for the app: ([\w-]{32})/);
       assert.equal((await call('POST','/api/password-reset/confirm',{token:'A'.repeat(32),password:'Reset-password-7777777'},{},origin)).status,400);
       assert.equal((await call('POST','/api/password-reset/confirm',{token:code,password:'short'},{},origin)).status,400);
       assert.equal((await call('POST','/api/password-reset/confirm',{token:code,password:'Reset-password-7777777'},{},origin)).status,204);
